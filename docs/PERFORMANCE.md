@@ -77,6 +77,7 @@ in `build-info.txt` (artifact) and the run summary on every build.
 | 0 | measurement tooling + CI `build-info` | — | — | `script/measure.ps1`, size recorded per CI run |
 | 1 | icon cache, spring epsilon, tuple ids, `Cargo.lock`, fat LTO kept (run `53030962209`, commit `c6f7a6e`) | artifact zip 4,319,486 → 4,167,356 B (−152,130 B, −3.5%) | 598 locked | `lto = "fat"` retained after A/B against thin; check/build now `--locked` |
 | 2 | child views for list + sidebar; hover and search field move out of the root; snapshots + parent forwarding (run `53033509874`, commits `c1e66fd`+`0c96346`) | artifact zip 4,175,540 B (+8,184 B vs Phase 1 — structural, not size work) | 598 locked | hover springs now re-render only their region view; root re-renders only on shared-state change. Compile fixes caught by CI: `Focusable` import, `AnyElement` returns to avoid snapshot-lifetime capture. Startup/idle numbers still need `script/measure.ps1` on a Windows machine |
+| 0.4.1 | release of Phases 0–2 (tag `v0.4.1`, run `53035477067`) | **9,563,648 B** (−487,424 B / −4.8% vs the v0.4.0 asset) | 598 locked | supersedes the v0.4.0 asset, which still contains the rejected Liquid Glass window. Release job also fixed to locate `nimbus.exe` inside the artifact zip (the zip gained `build-info.txt`/`Cargo.lock` in Phase 0, which nested the exe path) |
 
 ## Rules
 
