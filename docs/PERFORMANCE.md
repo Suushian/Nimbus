@@ -1,0 +1,91 @@
+# Performance
+
+Nimbus's pitch is a Rust edge: small binary, fast start, negligible idle cost.
+This document holds the **budgets**, the **measured baseline**, and the rules
+for changing either — performance work without numbers is just churn, so
+every optimisation lands with a before/after entry in the results log.
+
+---
+
+## Budgets
+
+| Metric | Budget | Why |
+| --- | --- | --- |
+| `nimbus.exe` (release, stripped) | **≤ 11,000,000 bytes** (warn) | The whole reason to choose this stack over a web shell; CI records the exact size every run and warns past this. |
+| Warm startup to first frame | **< 250 ms** | Click-to-window feel; measure with `script/measure.ps1`. |
+| Idle CPU (5 s, no input) | **≈ 0 %** | The app must not burn battery sitting still: no timers, springs stop asking for frames once settled. |
+| Working set after idle | **< 120 MB** | GPUI + D3D11 + font caches set the floor; a todo app must stay far under a browser tab. |
+| Animation frame cost | **< 16.7 ms** end-to-end | The 60 fps budget (`theme::ANIMATION_FPS`): a frame that misses its vsync slot halves the perceived rate. |
+
+## How to measure (Windows)
+
+```powershell
+# After `cargo build --release`, from the repo root:
+powershell -ExecutionPolicy Bypass -File script\measure.ps1
+# …or point it at a downloaded release binary:
+powershell -ExecutionPolicy Bypass -File script\measure.ps1 -ExePath C:\path\to\nimbus.exe
+```
+
+The script reports exe size, three warm-start trials (process start → window
+responding), idle working set, and CPU time consumed during 5 idle seconds.
+Frame-time analysis is *not* in the script: use the GPUI profiler / Windows
+Performance Recorder on a development machine when a specific animation
+feels heavy.
+
+CI measures what it can on the runner — exe size and dependency count land
+in `build-info.txt` (artifact) and the run summary on every build.
+
+## Baseline (before the performance phases, commit `60c9493`)
+
+| Metric | Value | Source |
+| --- | --- | --- |
+| `nimbus.exe` | 10,051,072 bytes | v0.4.0 release asset (same code paths; the 0.4.1 window revert is style-only) |
+| CI artifact (zipped exe) | 4,283,319 bytes | Actions run 53027245464 |
+| Cargo packages resolved | 597 | CI build log (issue #1 history) |
+| Rust source | 3,948 lines | `wc -l src/*.rs` |
+| Startup / idle RAM / idle CPU | not yet measured | Run `script/measure.ps1` on a Windows machine; record here |
+
+## Known costs (ranked, from code audit)
+
+1. **Whole-window re-render per frame.** Any hover/state change rebuilds the
+   entire element tree, and every animation frame repaints everything —
+   including the fullscreen grain sprite. This is the dominant frame cost
+   and the reason the view tree was split in Phase 2 (below).
+2. **Icon documents rebuilt per render.** `icons::icon` ran `format!` for
+   every glyph on every frame (plus GPUI hashing the bytes to key its
+   sprite cache). Fixed in Phase 1 with a document cache.
+3. **Fullscreen grain blend.** The `feTurbulence` raster is cached, but the
+   sprite is blended fullscreen every frame. Accepted: it is one GPU quad;
+   the Phase 2 view split lets its paint be reused when nothing near it
+   changed. (Rasterising at half resolution through GPUI's SVG path is not
+   possible — the raster size follows the painted bounds.)
+4. **Spring settle tails.** GPUI's default epsilon (0.001) keeps requesting
+   frames for motion far below visibility. Phase 1 sets an app epsilon.
+5. **Synchronous save per mutation.** Whole-store JSON write on the UI
+   thread after every change. At todo-list scale (KBs) this is negligible;
+   revisit only if the store grows by orders of magnitude — correctness
+   (never lose a write on close) wins over async complexity here.
+6. **Per-render `format!` for animation element ids.** Replaced with tuple
+   `ElementId`s in Phase 1 — no allocation to rebuild identical strings
+   sixty times a second.
+
+## Results log
+
+| Phase | Change | exe size | Packages | Notes |
+| --- | --- | --- | --- | --- |
+| baseline | commit `60c9493` | 10,051,072 B (v0.4.0 asset) | 597 | See baseline table above |
+| 0 | measurement tooling + CI `build-info` | — | — | `script/measure.ps1`, size recorded per CI run |
+| 1 | _pending_ | | | icon cache, spring epsilon, tuple ids, `Cargo.lock`, fat LTO test |
+| 2 | _pending_ | | | list/sidebar as child views; hover state moves out of the root |
+
+## Rules
+
+- **Measure before and after.** A change whose number doesn't move doesn't
+  ship on faith; if it only helps on paper, say so in the table.
+- **Budgets are warnings in CI, signals for humans.** Crossing 11 MB means
+  “look at what just grew”, not an automatic revert.
+- **Idle must stay idle.** Anything that adds a timer, a poll, or a
+  perpetual animation frame request is a regression by definition here.
+- **Correctness over cleverness.** The synchronous save and the single
+  source of truth in the root view are deliberate; Phase 2 keeps both and
+  only moves *rendering* state (hover) into the child views.
