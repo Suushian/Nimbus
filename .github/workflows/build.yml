@@ -170,8 +170,18 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          # The artifact zip preserves paths relative to the workspace root
+          # (it also carries build-info.txt and Cargo.lock), so the exe may
+          # be nested under target/release/. Locate it instead of assuming
+          # a fixed layout.
+          exe=$(find dist -name 'nimbus.exe' -print -quit)
+          if [ -z "$exe" ]; then
+            echo "::error::nimbus.exe not found in downloaded artifact:"
+            find dist -type f
+            exit 1
+          fi
           gh release create "${GITHUB_REF_NAME}" \
-            "dist/nimbus.exe#Nimbus for Windows x64" \
+            "$exe#Nimbus for Windows x64" \
             --repo "$GITHUB_REPOSITORY" \
             --title "Nimbus ${GITHUB_REF_NAME}" \
             --generate-notes
