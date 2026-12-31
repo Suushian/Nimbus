@@ -268,7 +268,10 @@ impl Render for ListView {
     }
 }
 
-fn list(view: &ListView, snapshot: &ListSnapshot, cx: &mut Context<ListView>) -> impl IntoElement {
+// Returns `AnyElement` rather than `impl IntoElement`: the snapshot is a
+// local in `ListView::render`, so an `impl Trait` here would capture its
+// lifetime and could not satisfy `Render`'s `'static` element bound.
+fn list(view: &ListView, snapshot: &ListSnapshot, cx: &mut Context<ListView>) -> gpui::AnyElement {
     let tasks = &snapshot.tasks;
 
     let body = if tasks.is_empty() {
@@ -295,6 +298,7 @@ fn list(view: &ListView, snapshot: &ListSnapshot, cx: &mut Context<ListView>) ->
         .mt_3()
         .overflow_y_scroll()
         .child(body)
+        .into_any_element()
 }
 
 fn row(view: &ListView, snapshot: &ListSnapshot, task: &Task, cx: &mut Context<ListView>) -> impl IntoElement {

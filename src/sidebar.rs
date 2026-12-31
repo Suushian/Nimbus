@@ -13,8 +13,8 @@
 //! the parent entity, which stays the single owner of the store.
 
 use gpui::{
-    AnimationExt as _, AnimationPhase, App, ClickEvent, Context, Entity, Render, SpringAnimation,
-    Window, div, prelude::*, px, relative, rgb,
+    AnimationExt as _, AnimationPhase, App, ClickEvent, Context, Entity, Focusable, Render,
+    SpringAnimation, Window, div, prelude::*, px, relative, rgb,
 };
 
 use crate::{
@@ -154,8 +154,10 @@ impl Render for SidebarView {
 
 // -- ribbon ---------------------------------------------------------------
 
-/// The icon rail on the far left.
-fn render_ribbon(view: &SidebarView, snapshot: &SidebarSnapshot, cx: &mut Context<SidebarView>) -> impl IntoElement {
+/// The icon rail on the far left. Returns `AnyElement` for the same reason
+/// as `content::list`: the snapshot is a local in `SidebarView::render`, so
+/// an `impl Trait` return would capture its lifetime.
+fn render_ribbon(view: &SidebarView, snapshot: &SidebarSnapshot, cx: &mut Context<SidebarView>) -> gpui::AnyElement {
     let theme = snapshot.theme;
 
     glass_pane(theme, theme.ribbon)
@@ -217,6 +219,7 @@ fn render_ribbon(view: &SidebarView, snapshot: &SidebarSnapshot, cx: &mut Contex
             }),
             theme,
         ))
+        .into_any_element()
 }
 
 fn brand_mark(theme: Theme) -> impl IntoElement {
@@ -335,7 +338,7 @@ fn render_sidebar(
     snapshot: &SidebarSnapshot,
     window: &mut Window,
     cx: &mut Context<SidebarView>,
-) -> impl IntoElement {
+) -> gpui::AnyElement {
     let theme = snapshot.theme;
     let open = snapshot.sidebar_open;
 
@@ -364,6 +367,7 @@ fn render_sidebar(
                 el.w(px(theme::SIDEBAR_WIDTH * value)).overflow_hidden()
             },
         )
+        .into_any_element()
 }
 
 fn search_field(
