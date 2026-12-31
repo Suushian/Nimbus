@@ -1,0 +1,112 @@
+name: Build
+
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  windows:
+    name: Build Windows
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache cargo registry and target
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: nimbus-windows
+
+      - name: cargo check
+        shell: bash
+        run: |
+          set -o pipefail
+          cargo check --all-targets 2>&1 | tee check-output.txt
+
+      - name: cargo build --release
+        shell: bash
+        run: cargo build --release
+
+      - name: Upload binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: nimbus-windows-x64
+          path: target/release/nimbus.exe
+          if-no-files-found: error
+
+      # On failure the compiler output is mirrored into an issue comment so it
+      # is readable from the web UI — the Actions log archive is not always
+      # downloadable from outside GitHub.
+      - name: Report check output
+        if: failure()
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          sed 's/\x1b\[[0-9;]*m//g' check-output.txt \
+            | grep -v -E '^[[:space:]]*(Adding|Downloading|Downloaded|Compiling|Checking|Locking|Updating|Fresh|Blocking)' \
+            | tail -c 40000 > report-body.txt
+          {
+            echo "Build failed at \`cargo check\`."
+            echo
+            echo "run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+            echo "commit: ${{ github.sha }}"
+            echo '```'
+            cat report-body.txt
+            echo
+            echo '```'
+          } > report.md
+          # Also surface it in the run summary, which is always in the web UI.
+          cat report.md >> "$GITHUB_STEP_SUMMARY"
+          gh issue comment 1 --repo "$GITHUB_REPOSITORY" --body-file report.md
+
+      - name: Upload check log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cargo-check-log
+          path: check-output.txt
+          if-no-files-found: warn
+
+  release:
+    name: Publish release
+    needs: windows
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - name: Download the built binary
+        uses: actions/download-artifact@v4
+        with:
+          name: nimbus-windows-x64
+          path: dist
+
+      - name: Create the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" \
+            "dist/nimbus.exe#Nimbus for Windows x64" \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "Nimbus ${GITHUB_REF_NAME}" \
+            --generate-notes

@@ -1,0 +1,32 @@
+[package]
+name = "nimbus"
+version = "0.4.0"
+edition = "2024"
+description = "Nimbus — a minimal, modern daily task tracker built with Rust and GPUI"
+license = "MIT"
+rust-version = "1.85"
+
+[[bin]]
+name = "nimbus"
+path = "src/main.rs"
+
+[dependencies]
+# GPUI is Zed's GPU-accelerated UI framework. It is not (yet) reliably available
+# on crates.io for the version this app targets, so we pin the official
+# v0.3.0 release tag of the standalone gpui repository.
+gpui = { git = "https://github.com/zed-industries/gpui", tag = "v0.3.0" }
+gpui_platform = { git = "https://github.com/zed-industries/gpui", tag = "v0.3.0" }
+
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[build-dependencies]
+# Embeds assets/nimbus.ico into the Windows executable (build.rs).
+embed-resource = "3"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+panic = "abort"
+strip = true
