@@ -48,7 +48,7 @@ pub fn progress_ring(fraction: f32, size: f32, theme: Theme) -> impl IntoElement
     div().relative().size(px(size)).child(
         div().absolute().inset_0().with_spring(
             "progress-ring",
-            SpringAnimation::new(theme::SPRING_SMOOTH)
+            SpringAnimation::new(theme::SPRING_SMOOTH).with_epsilon(theme::SPRING_EPSILON)
                 .to(AnimationPhase(fraction.clamp(0.0, 1.0)))
                 .from(AnimationPhase(0.0)),
             move |el, phase| {
@@ -138,8 +138,8 @@ pub fn progress_ring(fraction: f32, size: f32, theme: Theme) -> impl IntoElement
 pub fn checkbox(id: u64, done: bool, theme: Theme) -> impl IntoElement {
     div().size(px(22.0)).child(
         div().with_spring(
-            format!("checkbox-{id}"),
-            SpringAnimation::new(theme::SPRING_SNAPPY).to(AnimationPhase(if done { 1.0 } else { 0.0 })),
+            ("checkbox", id),
+            SpringAnimation::new(theme::SPRING_SNAPPY).with_epsilon(theme::SPRING_EPSILON).to(AnimationPhase(if done { 1.0 } else { 0.0 })),
             move |el, phase| {
                 let value = phase.0.clamp(0.0, 1.0);
                 el.size_full()

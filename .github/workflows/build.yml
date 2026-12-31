@@ -38,11 +38,11 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          cargo check --all-targets 2>&1 | tee check-output.txt
+          cargo check --locked --all-targets 2>&1 | tee check-output.txt
 
       - name: cargo build --release
         shell: bash
-        run: cargo build --release
+        run: cargo build --release --locked
 
       # Performance bookkeeping (docs/PERFORMANCE.md): record the exe size
       # and dependency count on every run so size/perf regressions are

@@ -20,6 +20,11 @@
 //!    `.text_color()` on a parent `div` therefore does **not** reach an icon
 //!    inside it. Every glyph must set its own, which is what [`icon`] does.
 
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex, OnceLock},
+};
+
 use gpui::{Hsla, Svg, Styled, px};
 
 /// The stroke colour baked into every document.
@@ -38,10 +43,28 @@ const MASK_STROKE: &str = "#000000";
 /// are equally legible.
 const TARGET_STROKE: f32 = 2.1;
 
-fn icon(body: &str, color: impl Into<Hsla>, size: f32) -> Svg {
-    let color = color.into();
-    let stroke = (24.0 * TARGET_STROKE / size).clamp(1.2, 4.2);
-    let document = format!(
+/// The SVG document for a glyph body at a given stroke weight, cached.
+///
+/// `icon` runs on every render for every glyph on screen (~30 icons × 60
+/// frames during an animation), and building the same document string each
+/// time is pure allocation churn: the document depends only on the glyph
+/// body and the stroke weight, of which there are a handful of distinct
+/// values in practice. The cache is keyed by `(body, stroke in hundredths)`
+/// — the same precision the document formats the stroke to — and bounded by
+/// construction (~20 glyphs × a few sizes). A poisoned lock simply falls
+/// back to building the document uncached.
+fn icon_document(body: &'static str, stroke: f32) -> Arc<str> {
+    static CACHE: OnceLock<Mutex<HashMap<(&'static str, u32), Arc<str>>>> = OnceLock::new();
+    let key = (body, (stroke * 100.0).round() as u32);
+    let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+
+    if let Ok(map) = cache.lock() {
+        if let Some(document) = map.get(&key) {
+            return document.clone();
+        }
+    }
+
+    let document: Arc<str> = format!(
         concat!(
             r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24""#,
             r#" fill="none" stroke="{stroke_color}" stroke-width="{stroke:.2}""#,
@@ -50,7 +73,19 @@ fn icon(body: &str, color: impl Into<Hsla>, size: f32) -> Svg {
         stroke_color = MASK_STROKE,
         stroke = stroke,
         body = body,
-    );
+    )
+    .into();
+
+    if let Ok(mut map) = cache.lock() {
+        map.insert(key, document.clone());
+    }
+    document
+}
+
+fn icon(body: &'static str, color: impl Into<Hsla>, size: f32) -> Svg {
+    let color = color.into();
+    let stroke = (24.0 * TARGET_STROKE / size).clamp(1.2, 4.2);
+    let document = icon_document(body, stroke);
     gpui::svg()
         .data(document.as_bytes())
         .size(px(size))

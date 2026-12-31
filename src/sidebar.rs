@@ -126,14 +126,14 @@ fn ribbon_indicator(nimbus: &Nimbus) -> impl IntoElement {
                 .bg(theme.raised)
                 .with_spring(
                     "ribbon-visibility",
-                    SpringAnimation::new(theme::SPRING_SMOOTH)
+                    SpringAnimation::new(theme::SPRING_SMOOTH).with_epsilon(theme::SPRING_EPSILON)
                         .to(AnimationPhase(visible)),
                     move |el, phase| el.opacity(phase.0.clamp(0.0, 1.0)),
                 ),
         )
         .with_spring(
             "ribbon-position",
-            SpringAnimation::new(theme::SPRING_SMOOTH).to(AnimationPhase(target)),
+            SpringAnimation::new(theme::SPRING_SMOOTH).with_epsilon(theme::SPRING_EPSILON).to(AnimationPhase(target)),
             move |el, phase| el.top(px(phase.0.clamp(0.0, 3.0) * RIBBON_PITCH)),
         )
 }
@@ -222,7 +222,7 @@ pub(crate) fn render_sidebar(
         )
         .with_spring(
             "sidebar-width",
-            SpringAnimation::new(theme::SPRING_SMOOTH).to(AnimationPhase(if open { 1.0 } else { 0.0 })),
+            SpringAnimation::new(theme::SPRING_SMOOTH).with_epsilon(theme::SPRING_EPSILON).to(AnimationPhase(if open { 1.0 } else { 0.0 })),
             move |el, phase| {
                 let value = phase.0.clamp(0.0, 1.0);
                 el.w(px(theme::SIDEBAR_WIDTH * value)).overflow_hidden()
@@ -254,7 +254,7 @@ fn search_field(
         .child(nimbus.search.clone())
         .with_spring(
             "search-border",
-            SpringAnimation::new(theme::SPRING_SMOOTH)
+            SpringAnimation::new(theme::SPRING_SMOOTH).with_epsilon(theme::SPRING_EPSILON)
                 .to(AnimationPhase(if focused { 1.0 } else { 0.0 })),
             move |el, phase| {
                 el.border_color(
@@ -342,8 +342,8 @@ fn project_row(nimbus: &Nimbus, project: &Project, cx: &mut Context<Nimbus>) -> 
         )
         .child(count_pill(count, active, theme))
         .with_spring(
-            format!("project-bg-{id}"),
-            SpringAnimation::new(theme::SPRING_SMOOTH).to(AnimationPhase(if active {
+            ("project-bg", id),
+            SpringAnimation::new(theme::SPRING_SMOOTH).with_epsilon(theme::SPRING_EPSILON).to(AnimationPhase(if active {
                 1.0
             } else if hovered {
                 0.45
@@ -392,7 +392,7 @@ fn new_project_row(nimbus: &Nimbus, cx: &mut Context<Nimbus>) -> impl IntoElemen
         )
         .with_spring(
             "new-project-bg",
-            SpringAnimation::new(theme::SPRING_SMOOTH)
+            SpringAnimation::new(theme::SPRING_SMOOTH).with_epsilon(theme::SPRING_EPSILON)
                 .to(AnimationPhase(if hovered { 0.45 } else { 0.0 })),
             move |el, phase| el.bg(theme.raised.opacity(phase.0.clamp(0.0, 1.0))),
         )
@@ -436,7 +436,7 @@ fn daily_summary(nimbus: &Nimbus) -> impl IntoElement {
                         .bg(theme.accent)
                         .with_spring(
                             "summary-bar",
-                            SpringAnimation::new(theme::SPRING_SMOOTH)
+                            SpringAnimation::new(theme::SPRING_SMOOTH).with_epsilon(theme::SPRING_EPSILON)
                                 .to(AnimationPhase(fraction.clamp(0.0, 1.0)))
                                 .from(AnimationPhase(0.0)),
                             // A relative width, not a pixel count: the track is

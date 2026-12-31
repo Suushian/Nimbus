@@ -141,7 +141,7 @@ fn composer(nimbus: &Nimbus, window: &mut Window, cx: &mut Context<Nimbus>) -> i
         .child(add_button(nimbus, has_text, cx))
         .with_spring(
             "composer-border",
-            SpringAnimation::new(theme::SPRING_SMOOTH)
+            SpringAnimation::new(theme::SPRING_SMOOTH).with_epsilon(theme::SPRING_EPSILON)
                 .to(AnimationPhase(if focused { 1.0 } else { 0.0 })),
             move |el, phase| {
                 el.border_color(
@@ -171,7 +171,7 @@ fn add_button(nimbus: &Nimbus, ready: bool, cx: &mut Context<Nimbus>) -> impl In
         ))
         .with_spring(
             "add-button",
-            SpringAnimation::new(theme::SPRING_SNAPPY)
+            SpringAnimation::new(theme::SPRING_SNAPPY).with_epsilon(theme::SPRING_EPSILON)
                 .to(AnimationPhase(if ready { 1.0 } else { 0.0 })),
             move |el, phase| {
                 el.bg(phase.interpolate_between_clamped(
@@ -233,7 +233,7 @@ fn row(nimbus: &Nimbus, task: &Task, cx: &mut Context<Nimbus>) -> impl IntoEleme
 
     div()
         .with_animation(
-            format!("row-enter-{id}"),
+            ("row-enter", id),
             // Capped at the app's frame budget: on a high-refresh display this
             // schedules a fresh sample every 1/60 s instead of re-rendering
             // the whole window at 144 Hz for a 420 ms fade. On a 60 Hz panel
@@ -300,8 +300,8 @@ fn row(nimbus: &Nimbus, task: &Task, cx: &mut Context<Nimbus>) -> impl IntoEleme
                 .child(priority_button(id, task.priority, theme, cx))
                 .child(delete_button(id, hovered, theme, cx))
                 .with_spring(
-                    format!("row-bg-{id}"),
-                    SpringAnimation::new(theme::SPRING_SMOOTH)
+                    ("row-bg", id),
+                    SpringAnimation::new(theme::SPRING_SMOOTH).with_epsilon(theme::SPRING_EPSILON)
                         .to(AnimationPhase(if hovered { 1.0 } else { 0.0 })),
                     move |el, phase| el.bg(theme.panel_hi.opacity(phase.0.clamp(0.0, 1.0))),
                 ),
@@ -354,8 +354,8 @@ fn delete_button(
             }
         }))
         .with_spring(
-            format!("row-delete-{id}"),
-            SpringAnimation::new(theme::SPRING_SNAPPY)
+            ("row-delete", id),
+            SpringAnimation::new(theme::SPRING_SNAPPY).with_epsilon(theme::SPRING_EPSILON)
                 .to(AnimationPhase(if hovered { 1.0 } else { 0.0 })),
             move |el, phase| el.opacity(phase.0.clamp(0.0, 1.0)),
         )

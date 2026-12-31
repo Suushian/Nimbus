@@ -29,6 +29,16 @@ pub const DURATION_FAST: Duration = Duration::from_millis(150);
 /// a 60 Hz panel can show.
 pub const ANIMATION_FPS: f32 = 60.0;
 
+/// Settle tolerance for every spring, in its scalar (usually 0..=1) space.
+///
+/// GPUI's default epsilon is 0.001: a spring keeps requesting animation
+/// frames until it is within 0.1% of its target *and* nearly stopped, which
+/// spends dozens of 60 fps frames on motion no eye can see (on a 252 px
+/// sidebar width that tail is sub-pixel movement). 0.004 ends the tail
+/// around the last visible pixel; GPUI snaps the value exactly onto the
+/// target when a spring settles, so final positions are unaffected.
+pub const SPRING_EPSILON: f32 = 0.004;
+
 /// Spring presets, expressed as `(stiffness, damping, mass)`.
 ///
 /// Damping sits just under critical so motion settles without a visible bounce:
