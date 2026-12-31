@@ -268,13 +268,11 @@ impl Nimbus {
 
     // -- chrome ------------------------------------------------------------
 
-    fn render_titlebar(&self, radius: f32, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_titlebar(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
 
-        // The title bar is a floating glass pill like every other pane. It is
-        // the top rim of the window, so it carries the brightest edge in the
-        // interface: the light source is directly above. `radius` is the
-        // shared pane radius, or 0 when maximised.
+        // The title bar is the top rim of the window, so it carries the
+        // brightest edge in the interface: the light source is directly above.
         glass_pane(theme, theme.ribbon)
             .flex()
             .items_center()
@@ -282,8 +280,7 @@ impl Nimbus {
             .h(px(theme::TITLEBAR_HEIGHT))
             .pl(px(14.0))
             .pr(px(6.0))
-            .rounded(px(radius))
-            .overflow_hidden()
+            .border_color(theme.glass_edge)
             .child(
                 div()
                     .flex()
@@ -407,23 +404,10 @@ impl Render for Nimbus {
             self.grain_size = grain_key;
         }
 
-        // Liquid Glass layout: the chrome is a set of floating glass panes —
-        // title bar, ribbon, sidebar, main pane — hovering over the backdrop
-        // material with a uniform inset and channel between them, each with
-        // the same large corner radius. Maximised, the inset and radius
-        // collapse to zero so the panes meet the screen edges flush, like any
-        // native maximised window, instead of floating in a frame with no
-        // desktop behind it.
-        let (inset, radius) = if window.is_maximized() {
-            (0.0, 0.0)
-        } else {
-            (theme::WINDOW_INSET, theme::RADIUS_GLASS)
-        };
-
         // The window itself is the outermost pane of glass: a rim light along
         // the top and a broad sheen falling across the upper half, which is
         // what makes it read as a lens over the desktop rather than a dark
-        // rectangle sitting on it. The floating panes inside it do the rest.
+        // rectangle sitting on it.
         sheen_pane(theme, theme.canvas, viewport.width.as_f32(), viewport.height.as_f32())
             .flex()
             .flex_col()
@@ -442,38 +426,15 @@ impl Render for Nimbus {
             .on_action(cx.listener(Self::on_view_today))
             .on_action(cx.listener(Self::on_view_upcoming))
             .on_action(cx.listener(Self::on_view_done))
+            .child(self.render_titlebar(cx))
             .child(
                 div()
                     .flex()
-                    .flex_col()
                     .flex_1()
                     .min_h_0()
-                    .gap(px(inset))
-                    .p(px(inset))
-                    .child(self.render_titlebar(radius, cx))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_1()
-                            .min_h_0()
-                            .gap(px(inset))
-                            .child(sidebar::render_ribbon(self, radius, cx))
-                            .child(sidebar::render_sidebar(self, window, cx, radius))
-                            .child(
-                                // The main pane as the largest piece of glass:
-                                // one rounded, rim-lit card that the composer,
-                                // list and status bar all live inside.
-                                glass_pane(theme, theme.panel)
-                                    .flex()
-                                    .flex_col()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .h_full()
-                                    .rounded(px(radius))
-                                    .overflow_hidden()
-                                    .child(content::render(self, window, cx)),
-                            ),
-                    ),
+                    .child(sidebar::render_ribbon(self, cx))
+                    .child(sidebar::render_sidebar(self, window, cx))
+                    .child(content::render(self, window, cx)),
             )
             // Last child, so it paints over the whole interface. It carries no
             // listeners, so it creates no hitbox and cannot intercept a click.

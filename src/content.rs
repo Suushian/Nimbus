@@ -10,7 +10,7 @@ use gpui::{
 };
 
 use crate::{
-    components::{checkbox, due_badge, empty_state, keycap, priority_dot, progress_ring},
+    components::{checkbox, due_badge, empty_state, glass_pane, keycap, priority_dot, progress_ring},
     icons,
     model::{self, Scope, Task, TaskId, View},
     theme::{self, Theme},
@@ -23,15 +23,15 @@ pub(crate) fn render(
     window: &mut Window,
     cx: &mut Context<Nimbus>,
 ) -> impl IntoElement {
-    // No background of its own: the main pane is a floating glass card built
-    // by the caller in `ui.rs`, and painting the canvas colour here would
-    // cover that glass with a flat translucent layer.
+    let theme = nimbus.theme;
+
     div()
         .flex()
         .flex_col()
         .flex_1()
         .min_w_0()
         .h_full()
+        .bg(theme.canvas)
         .child(header(nimbus))
         .child(
             div()
@@ -116,7 +116,7 @@ fn composer(nimbus: &Nimbus, window: &mut Window, cx: &mut Context<Nimbus>) -> i
         .gap_2()
         .px_3()
         .h(px(46.0))
-        .rounded(px(theme::RADIUS_CONTROL))
+        .rounded_lg()
         .bg(theme.panel)
         .border_1()
         .hover(|style| style.bg(theme.panel_hi))
@@ -251,7 +251,7 @@ fn row(nimbus: &Nimbus, task: &Task, cx: &mut Context<Nimbus>) -> impl IntoEleme
                 .gap_3()
                 .h(px(theme::ROW_HEIGHT))
                 .px_2p5()
-                .rounded_xl()
+                .rounded_md()
                 .cursor_pointer()
                 .on_click(cx.listener(
                     move |this, _: &ClickEvent, window: &mut Window, cx: &mut Context<Nimbus>| {
@@ -423,18 +423,14 @@ fn status_bar(nimbus: &Nimbus, cx: &mut Context<Nimbus>) -> impl IntoElement {
     let (done, total) = nimbus.store.counts();
     let open = total - done;
 
-    // The status bar sits *inside* the main glass pane now, pinned to its
-    // bottom edge, so it is a tinted strip with a hairline on top rather than
-    // a pane of its own — the outer pane already carries the rim light and
-    // the shadow for both of them.
-    div()
+    // The status bar is a glass pane in its own right, so it keeps its rim
+    // light rather than just a flat divider against the list.
+    glass_pane(theme, theme.ribbon)
         .flex()
         .items_center()
         .justify_between()
         .h(px(34.0))
         .px(px(theme::CONTENT_PADDING))
-        .bg(theme.ribbon)
-        .border_t_1()
         .border_color(theme.border)
         .child(
             div()

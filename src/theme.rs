@@ -29,20 +29,6 @@ pub const DURATION_FAST: Duration = Duration::from_millis(150);
 /// a 60 Hz panel can show.
 pub const ANIMATION_FPS: f32 = 60.0;
 
-/// Gap between the window edge and the floating glass panes, in pixels. The
-/// panes hover over the backdrop material with this much desktop showing
-/// around and between them, which is what makes the glass readable as glass.
-pub const WINDOW_INSET: f32 = 12.0;
-
-/// Corner radius of a floating glass pane (title bar, ribbon, sidebar, main
-/// pane), in pixels. 24 px is the radius the reference Liquid Glass cards
-/// use: large enough that the rim light bends around the corner instead of
-/// ending at a mitre.
-pub const RADIUS_GLASS: f32 = 24.0;
-
-/// Corner radius of large controls sitting on a pane — the composer above all.
-pub const RADIUS_CONTROL: f32 = 16.0;
-
 /// Spring presets, expressed as `(stiffness, damping, mass)`.
 ///
 /// Damping sits just under critical so motion settles without a visible bounce:
@@ -95,12 +81,6 @@ pub struct Theme {
     /// The light catch along the top edge of a glass panel — the rim light that
     /// stops a translucent surface reading as flat tinted plastic.
     pub glass_edge: Hsla,
-    /// The specular streak just inside the top rim: the concentrated highlight
-    /// where the light source reflects off the polished edge of the pane.
-    /// Stronger than [`Self::glass_edge`] and confined to a couple of pixels by
-    /// a tight inset shadow, which is what keeps it reading as a reflection
-    /// rather than as a second border.
-    pub glass_highlight: Hsla,
     /// The brighter counterpart along the bottom edge. Glass is lit from above,
     /// so the lower rim only catches the bounce: dimmer, and slightly warm.
     pub glass_edge_low: Hsla,
@@ -167,16 +147,11 @@ impl Theme {
             panel: alpha(0x161A21, 0.34),
             panel_hi: alpha(0x1F242D, 0.46),
             raised: alpha(0x2A313D, 0.62),
-            border: alpha(0xFFFFFF, 0.10),
-            border_strong: alpha(0xFFFFFF, 0.18),
-            // The rim is the whole Liquid Glass cue on a floating pane: a
-            // bright, continuous outline on every edge (the sample cards carry
-            // a near-white 1 px stroke), a stronger specular just inside the
-            // top, and a cool bounce just inside the bottom.
-            glass_edge: alpha(0xFFFFFF, 0.30),
-            glass_highlight: alpha(0xFFFFFF, 0.38),
-            glass_edge_low: alpha(0xC9E4FF, 0.16),
-            sheen: alpha(0xEAF4FF, 0.06),
+            border: alpha(0xFFFFFF, 0.08),
+            border_strong: alpha(0xFFFFFF, 0.16),
+            glass_edge: alpha(0xFFFFFF, 0.22),
+            glass_edge_low: alpha(0xC9E4FF, 0.07),
+            sheen: alpha(0xEAF4FF, 0.05),
             shade: alpha(0x02040A, 0.45),
             text: solid(0xE7EAF0),
             text_muted: solid(0x98A2B0),

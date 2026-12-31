@@ -10,12 +10,9 @@ A minimal, modern daily task tracker for Windows, written in **Rust** with
 framework.
 
 The interface is built around the layered chrome that Obsidian and Notion use:
-an icon ribbon, a navigation sidebar and a document-style main pane — each one
-a floating sheet of **Liquid Glass** hovering over the Windows backdrop, with
-a bright rim, a specular edge highlight and a 24 px corner radius. Deep
-neutral surfaces, one sky-blue accent and spring-driven motion at a 60 fps
-frame budget throughout. No menus, no settings screens, no clutter — just
-your day.
+an icon ribbon, a navigation sidebar and a document-style main pane. Deep
+neutral surfaces, one sky-blue accent, rounded corners and spring-driven
+motion throughout. No menus, no settings screens, no clutter — just your day.
 
 ---
 
@@ -75,9 +72,6 @@ Completed tasks always sink to the bottom whichever order is active.
   `%APPDATA%\Nimbus\tasks.json` on every mutation, so the app can be closed at
   any moment.
 - **Undo** — deleting a task keeps it for <kbd>Ctrl</kbd>+<kbd>Z</kbd>.
-- **Liquid Glass window** — title bar, ribbon, sidebar and main pane are
-  floating glass panes (24 px radius, rim light, specular edge, soft shadow)
-  over the Mica backdrop; maximised, they sit flush with the screen edges.
 - **Collapsible sidebar** — <kbd>Ctrl</kbd>+<kbd>B</kbd>, animated on a spring.
 - **Local-time day boundaries** — the date rolls over at your local midnight,
   not UTC.
@@ -117,10 +111,9 @@ arrows to select, <kbd>Ctrl</kbd>+<kbd>A</kbd>/<kbd>C</kbd>/<kbd>V</kbd>/<kbd>X<
 | Panel | `#161A21` @ 34% | Cards, rows, inputs |
 | Panel (hover) | `#1F242D` @ 46% | Hovered rows |
 | Raised | `#2A313D` @ 62% | Selection, indicators |
-| Border | white @ 10% | Hairlines |
-| Rim light | white @ 30% | The bright outline around every glass pane |
-| Specular | white @ 38% | Reflection just inside the top rim |
-| Rim bounce | `#C9E4FF` @ 16% | The dimmer catch along the bottom edge |
+| Border | white @ 8% | Hairlines |
+| Rim light | white @ 22% | Light catch on the top edge of every pane |
+| Rim bounce | `#C9E4FF` @ 7% | The dimmer catch along the bottom edge |
 | Sheen | `#EAF4FF` @ 5% | Reflection swept across the upper window |
 | Shade | `#02040A` @ 45% | Lifts each pane off the surface beneath it |
 | Text | `#E7EAF0` | Primary |
@@ -130,9 +123,8 @@ arrows to select, <kbd>Ctrl</kbd>+<kbd>A</kbd>/<kbd>C</kbd>/<kbd>V</kbd>/<kbd>X<
 | Danger | `#F87171` | Overdue, delete |
 
 Depth comes from light, not from stacking. Each pane is a thin film over the
-backdrop with a bright rim around its whole perimeter, a specular highlight
-just inside the top edge and a dimmer bounce along its bottom — the asymmetry
-a real sheet of glass shows when lit from above.
+backdrop with a bright rim along its top edge and a dimmer bounce along its
+bottom — the asymmetry a real sheet of glass shows when lit from above.
 
 ### Glass
 
@@ -155,16 +147,9 @@ you can no longer see it, and the result reads as tinted plastic rather than
 glass. This is the mistake the 0.3.0 palette made.
 
 Panes are therefore much thinner than they look like they should be (14–46%),
-and the structure is carried by light instead — a rim light, a specular edge,
-a rim bounce, a sheen and a shadow per pane. Mica supplies the blur; the edges
+and the structure is carried by light instead — a rim light, a rim bounce, a
+sheen and a shadow per pane. Mica supplies the blur; the edges
 are the app's job, and they are what make it read as glass.
-
-Since 0.4.0 the panes **float**: the title bar, ribbon, sidebar and main pane
-are separate glass cards inset 12 px from the window edge and from each other,
-with a shared 24 px corner radius, so the backdrop shows through the gaps and
-every card reads as one piece of material over the desktop. When the window
-is maximised the inset and radius collapse to zero and the panes sit flush
-with the screen edges, like any native maximised window.
 
 The alphas are not pushed to zero, which is what keeps the interface legible in
 the fallback case where no backdrop is available and the window is simply

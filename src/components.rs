@@ -358,49 +358,34 @@ pub fn grain_overlay(size: gpui::Size<gpui::Pixels>, document: std::sync::Arc<st
 /// This function adds those cues, plus a shadow so the pane sits *above* the
 /// surface beneath it instead of blending into it:
 ///
-/// * a bright hairline around the whole perimeter (`glass_edge`) — the
-///   continuous light outline a polished glass slab shows on every edge;
-/// * a concentrated specular highlight just inside the top rim
-///   (`glass_highlight`, an inset shadow);
-/// * a dim, slightly cool bounce just inside the bottom rim
-///   (`glass_edge_low`, an inset shadow the other way);
-/// * a soft dark shadow underneath (`shade`) lifting the pane off the
-///   backdrop it floats over.
+/// * a bright hairline along the top rim (`glass_edge`),
+/// * a dim, slightly cool hairline along the bottom (`glass_edge_low`),
+/// * a soft dark shadow underneath (`shade`).
 ///
 /// The fill itself is left to the caller, because panes differ in how much of
-/// the backdrop they should let through, and so is the corner radius: callers
-/// set `.rounded(px(theme::RADIUS_GLASS))` (or 0 when maximised) so the rim,
-/// the inset highlights and the shadow all follow the same curve.
+/// the backdrop they should let through.
 ///
-/// # Why inset shadows for the top and bottom light
+/// # Why two separate elements
 ///
 /// A `paint_quad` takes exactly one border colour for all four edges, and the
 /// whole point of the treatment is that the top and bottom edges are lit
-/// differently. So the specular and the bounce are inset shadows on the same
-/// element instead of borders: an inset shadow offset *down* (+1 px) is
-/// clipped to the inside of the box and shows along the interior top edge,
-/// and offset *up* (−1 px) shows along the interior bottom edge. With a tight
-/// blur each produces a soft one-pixel line, indistinguishable from a rim
-/// highlight at the sizes used here — and, unlike a border, it can be softer
-/// than the perimeter stroke, which is what glass actually looks like.
+/// differently. So the bottom bounce is an inset shadow on the same element
+/// instead of a border: a negative vertical offset with a tight blur produces
+/// a one-pixel line along the interior bottom edge, which is indistinguishable
+/// from a hairline at the sizes used here.
 pub fn glass_pane(theme: Theme, fill: gpui::Hsla) -> gpui::Div {
     div()
         .bg(fill)
-        .border_1()
+        .border_t_1()
         .border_color(theme.glass_edge)
         .shadow(vec![
             // Lift: the pane floats above the material behind it.
-            gpui::BoxShadow::new(px(0.0), px(12.0), theme.shade)
-                .blur_radius(px(32.0))
-                .spread_radius(px(-12.0)),
-            // Specular: light reflecting off the polished top edge, just
-            // inside the rim.
-            gpui::BoxShadow::new(px(0.0), px(1.0), theme.glass_highlight)
+            gpui::BoxShadow::new(px(0.0), px(8.0), theme.shade)
+                .blur_radius(px(20.0))
+                .spread_radius(px(-8.0)),
+            // Inner bounce: a sliver of light caught along the bottom rim.
+            gpui::BoxShadow::new(px(0.0), px(1.0), theme.glass_edge_low)
                 .blur_radius(px(2.0))
-                .inset(),
-            // Bounce: the dimmer sliver of light caught along the bottom rim.
-            gpui::BoxShadow::new(px(0.0), px(-1.0), theme.glass_edge_low)
-                .blur_radius(px(3.0))
                 .inset(),
         ])
 }
@@ -417,18 +402,16 @@ pub fn glass_pane(theme: Theme, fill: gpui::Hsla) -> gpui::Div {
 /// The strips are stacked inside one absolutely positioned container, so they
 /// add no layout and cannot intercept a click.
 pub fn sheen_overlay(width: f32, height: f32, theme: Theme) -> impl IntoElement {
-    // Twelve bands with a computed quadratic falloff. Five hand-tuned bands
-    // were enough to suggest the sweep but their steps were wide enough to
-    // read as stripes against a bright backdrop; twelve narrower bands keep
-    // each step's alpha change small enough that the eye integrates them
-    // into one continuous falloff, which is the whole point of a reflection.
-    const STEPS: usize = 12;
+    // Five bands, each a fifth of the sweep. The alpha is hand-tuned rather
+    // than computed: the falloff needs to be quick at the top and nearly
+    // invisible by the bottom, which is not a straight line.
+    const STEPS: usize = 5;
     let step = height / STEPS as f32;
+    // Weights per band, top to bottom. The first band carries almost all of it.
+    let weights = [1.0, 0.62, 0.34, 0.15, 0.05];
 
     let mut bands = div().absolute().left_0().top_0().w(px(width)).h(px(height));
-    for index in 0..STEPS {
-        let fraction = index as f32 / STEPS as f32;
-        let weight = (1.0 - fraction).powi(2);
+    for (index, weight) in weights.iter().enumerate() {
         bands = bands.child(
             div()
                 .absolute()
@@ -436,7 +419,7 @@ pub fn sheen_overlay(width: f32, height: f32, theme: Theme) -> impl IntoElement 
                 .top(px(step * index as f32))
                 .w(px(width))
                 .h(px(step + 1.0))
-                .bg(theme.sheen.opacity(weight)),
+                .bg(theme.sheen.opacity(*weight)),
         );
     }
     bands

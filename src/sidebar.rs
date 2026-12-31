@@ -26,9 +26,8 @@ const RIBBON_BUTTON: f32 = 36.0;
 
 // -- ribbon ---------------------------------------------------------------
 
-/// The icon rail on the far left: a floating glass capsule, its radius
-/// matching the other panes (`radius` is 0 when the window is maximised).
-pub(crate) fn render_ribbon(nimbus: &Nimbus, radius: f32, cx: &mut Context<Nimbus>) -> impl IntoElement {
+/// The icon rail on the far left.
+pub(crate) fn render_ribbon(nimbus: &Nimbus, cx: &mut Context<Nimbus>) -> impl IntoElement {
     let theme = nimbus.theme;
 
     glass_pane(theme, theme.ribbon)
@@ -39,8 +38,8 @@ pub(crate) fn render_ribbon(nimbus: &Nimbus, radius: f32, cx: &mut Context<Nimbu
         .w(px(theme::RIBBON_WIDTH))
         .h_full()
         .py_2()
-        .rounded(px(radius))
-        .overflow_hidden()
+        .border_r_1()
+        .border_color(theme.border)
         .child(brand_mark(theme))
         .child(
             div()
@@ -123,7 +122,7 @@ fn ribbon_indicator(nimbus: &Nimbus) -> impl IntoElement {
         .child(
             div()
                 .size_full()
-                .rounded_xl()
+                .rounded_md()
                 .bg(theme.raised)
                 .with_spring(
                     "ribbon-visibility",
@@ -150,7 +149,7 @@ fn view_button(nimbus: &Nimbus, view: View, cx: &mut Context<Nimbus>) -> impl In
         .items_center()
         .justify_center()
         .w(px(40.0)).h(px(RIBBON_BUTTON))
-        .rounded_xl()
+        .rounded_md()
         .cursor_pointer()
         .when(!active, |el| el.hover(|style| style.bg(theme.panel_hi)))
         .on_click(cx.listener(move |this, _: &ClickEvent, window: &mut Window, cx: &mut Context<Nimbus>| {
@@ -184,7 +183,7 @@ fn ribbon_button(
         .items_center()
         .justify_center()
         .w(px(40.0)).h(px(RIBBON_BUTTON))
-        .rounded_xl()
+        .rounded_md()
         .cursor_pointer()
         .hover(|style| style.bg(theme.panel_hi))
         .active(|style| style.opacity(0.7))
@@ -200,24 +199,22 @@ pub(crate) fn render_sidebar(
     nimbus: &Nimbus,
     window: &mut Window,
     cx: &mut Context<Nimbus>,
-    radius: f32,
 ) -> impl IntoElement {
     let theme = nimbus.theme;
     let open = nimbus.sidebar_open;
 
-    // A floating glass pane like the ribbon: no divider border on its right
-    // edge any more, because the gap between panes is what separates them now.
     glass_pane(theme, theme.sidebar)
         .flex()
         .flex_col()
         .h_full()
-        .rounded(px(radius))
         .child(
             div()
                 .flex()
                 .flex_col()
                 .w(px(theme::SIDEBAR_WIDTH))
                 .h_full()
+                .border_r_1()
+                .border_color(theme.border)
                 .child(search_field(nimbus, window, cx))
                 .child(projects_section(nimbus, cx))
                 .child(div().flex_1())
@@ -250,7 +247,7 @@ fn search_field(
         .mb_1()
         .px_2()
         .h(px(30.0))
-        .rounded_xl()
+        .rounded_md()
         .bg(theme.panel)
         .border_1()
         .child(icons::search(theme.text_faint, 14.0))

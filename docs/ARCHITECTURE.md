@@ -260,36 +260,21 @@ Because every fill the app paints sits *on top* of the material, each
 translucent layer darkens the desktop image again. Stacking five 50%-opaque
 surfaces converges on flat grey — the backdrop is still there, but invisible,
 and the result looks like tinted plastic. The panes are therefore thin
-(14–46%), and depth is carried by light: a rim light around every edge of each
-pane, a specular highlight just inside the top, a dimmer cool bounce just
-inside the bottom, a sheen swept across the upper window, and a shadow lifting
-each pane off the surface beneath it.
+(14–46%), and depth is carried by light: a rim light along the top edge of each
+pane, a dimmer cool bounce along the bottom, a sheen swept across the upper
+window, and a shadow lifting each pane off the surface beneath it.
 
 `components::glass_pane` is that treatment. It is applied to the window, the
-title bar, the ribbon, the sidebar and the main pane.
-
-Since 0.4.0 those panes **float**. `ui.rs` insets the whole layout by
-`theme::WINDOW_INSET` (12 px) and separates the panes with the same gap, so
-the backdrop shows through the channels between the title-bar pill, the
-ribbon capsule, the sidebar card and the main card — the Liquid Glass card
-look, where the gaps are what sell the blur. Every pane shares
-`theme::RADIUS_GLASS` (24 px), passed down as a plain `radius: f32` argument.
-When the window is maximised (`window.is_maximized()`), the inset and radius
-collapse to 0 and the panes meet the screen edges flush.
+title bar, the ribbon, the sidebar and the status bar.
 
 Two details are worth knowing because they are not obvious:
 
-- A `paint_quad` takes **one** border colour for all four edges, so the top
-  specular and the bottom bounce cannot be borders. They are inset
-  `BoxShadow`s: offset **+1 px** (down) is clipped to the inside of the box
-  and shows along the interior **top** edge; offset **−1 px** shows along the
-  interior **bottom**. (An earlier version used +1 px for both the rim and
-  what it called the bottom bounce — the "bounce" was in fact a second top
-  line.) With a tight blur each produces a soft one-pixel line.
+- A `paint_quad` takes **one** border colour for all four edges, so the bottom
+  bounce cannot be a border. It is an inset `BoxShadow` with a 1px offset and a
+  2px blur instead, which produces the same one-pixel line.
 - GPUI's `linear_gradient` paints a solid colour from its first stop, so a real
-  gradient is not available. The sheen is twelve stacked bands with a computed
-  quadratic falloff; twelve narrow steps stay below the threshold where the
-  eye picks out banding, which five wide hand-tuned bands did not.
+  gradient is not available. The sheen is five stacked bands with hand-tuned
+  weights, which is indistinguishable at the opacities involved.
 
 ### Icons are masks, not pictures
 
