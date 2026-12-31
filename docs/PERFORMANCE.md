@@ -75,8 +75,8 @@ in `build-info.txt` (artifact) and the run summary on every build.
 | --- | --- | --- | --- | --- |
 | baseline | commit `60c9493` | 10,051,072 B (v0.4.0 asset) | 597 | See baseline table above |
 | 0 | measurement tooling + CI `build-info` | — | — | `script/measure.ps1`, size recorded per CI run |
-| 1 | _pending_ | | | icon cache, spring epsilon, tuple ids, `Cargo.lock`, fat LTO test |
-| 2 | _pending_ | | | list/sidebar as child views; hover state moves out of the root |
+| 1 | icon cache, spring epsilon, tuple ids, `Cargo.lock`, fat LTO kept (run `53030962209`, commit `c6f7a6e`) | artifact zip 4,319,486 → 4,167,356 B (−152,130 B, −3.5%) | 598 locked | `lto = "fat"` retained after A/B against thin; check/build now `--locked` |
+| 2 | child views for list + sidebar; hover and search field move out of the root; snapshots + parent forwarding (this commit) | _pending CI run_ | — | hover springs now re-render only their region view; root re-renders only on shared-state change. Startup/idle numbers need `script/measure.ps1` on a Windows machine |
 
 ## Rules
 

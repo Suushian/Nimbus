@@ -1,25 +1,35 @@
 //! The main pane: header, composer, task list and status bar.
 //!
 //! This is the "page" half of the interface — the part that reads like a Notion
-//! document rather than a control panel. Every row reports its own hover state
-//! back to [`Nimbus`], which lets a single spring drive all of the highlights.
+//! document rather than a control panel.
+//!
+//! The task list is its own view ([`ListView`], Phase 2 of the performance
+//! work in `docs/PERFORMANCE.md`): it owns the row-hover state locally, so
+//! moving the pointer across rows re-renders only the list — not the ribbon,
+//! sidebar, header and status bar behind it. It holds no task data of its
+//! own; each render takes an owned [`ListSnapshot`] of the parent [`Nimbus`]
+//! (visible tasks, projects, query) and reports mutations back to the parent
+//! through its entity handle. The header, composer and status bar stay in
+//! the root view with the rest of the state.
 
 use gpui::{
-    Animation, AnimationExt as _, AnimationPhase, ClickEvent, Context, SpringAnimation, Window,
-    div, ease_out_quint, prelude::*, px,
+    Animation, AnimationExt as _, AnimationPhase, ClickEvent, Context, Entity, Render,
+    SpringAnimation, Window, div, ease_out_quint, prelude::*, px,
 };
 
 use crate::{
     components::{checkbox, due_badge, empty_state, glass_pane, keycap, priority_dot, progress_ring},
     icons,
-    model::{self, Scope, Task, TaskId, View},
+    model::{self, Project, Scope, Task, TaskId, View},
     theme::{self, Theme},
-    ui::{HoverId, Nimbus},
+    ui::Nimbus,
 };
 
-/// Compose the whole main pane.
+/// Compose the whole main pane. The list itself is a child view (`list`)
+/// owned by the root; everything around it stays root-rendered.
 pub(crate) fn render(
     nimbus: &Nimbus,
+    list: &Entity<ListView>,
     window: &mut Window,
     cx: &mut Context<Nimbus>,
 ) -> impl IntoElement {
@@ -41,7 +51,7 @@ pub(crate) fn render(
                 .min_h_0()
                 .px(px(theme::CONTENT_PADDING))
                 .child(composer(nimbus, window, cx))
-                .child(list(nimbus, cx)),
+                .child(list.clone()),
         )
         .child(status_bar(nimbus, cx))
 }
@@ -194,13 +204,75 @@ fn add_button(nimbus: &Nimbus, ready: bool, cx: &mut Context<Nimbus>) -> impl In
 
 // -- list -----------------------------------------------------------------
 
-fn list(nimbus: &Nimbus, cx: &mut Context<Nimbus>) -> impl IntoElement {
-    let tasks = nimbus
-        .store
-        .visible(nimbus.scope, nimbus.sort, &nimbus.query);
+/// Owned copy of exactly the parent state the list renders from.
+///
+/// Taken fresh on each list render (cloning the visible tasks and the short
+/// project list). An owned snapshot is what lets a child view render without
+/// holding a borrow on the parent entity across listener registration, and
+/// cloning `String` titles here is still far cheaper than rebuilding every
+/// row's element tree *and* the rest of the window on each hover frame.
+struct ListSnapshot {
+    theme: Theme,
+    scope: Scope,
+    query: String,
+    tasks: Vec<Task>,
+    projects: Vec<Project>,
+}
+
+impl ListSnapshot {
+    fn from_parent(parent: &Nimbus) -> Self {
+        Self {
+            theme: parent.theme,
+            scope: parent.scope,
+            query: parent.query.clone(),
+            tasks: parent.store.visible(parent.scope, parent.sort, &parent.query),
+            projects: parent.store.projects().to_vec(),
+        }
+    }
+}
+
+/// The task list as an independent view.
+///
+/// Owns only the row-hover state. Mutations (toggle, priority, delete) are
+/// forwarded to the parent [`Nimbus`] entity, which remains the single owner
+/// of the store — this view never touches task data directly.
+pub struct ListView {
+    parent: Entity<Nimbus>,
+    hover: Option<TaskId>,
+}
+
+impl ListView {
+    pub fn new(parent: Entity<Nimbus>, _cx: &mut Context<Self>) -> Self {
+        Self { parent, hover: None }
+    }
+
+    fn set_hover(&mut self, target: TaskId, hovered: bool, cx: &mut Context<Self>) {
+        let next = if hovered {
+            Some(target)
+        } else if self.hover == Some(target) {
+            None
+        } else {
+            self.hover
+        };
+        if next != self.hover {
+            self.hover = next;
+            cx.notify();
+        }
+    }
+}
+
+impl Render for ListView {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let snapshot = ListSnapshot::from_parent(self.parent.read(cx));
+        list(self, &snapshot, cx)
+    }
+}
+
+fn list(view: &ListView, snapshot: &ListSnapshot, cx: &mut Context<ListView>) -> impl IntoElement {
+    let tasks = &snapshot.tasks;
 
     let body = if tasks.is_empty() {
-        empty_state_for(nimbus)
+        empty_state_for(snapshot)
     } else {
         div()
             .flex()
@@ -210,7 +282,7 @@ fn list(nimbus: &Nimbus, cx: &mut Context<Nimbus>) -> impl IntoElement {
             .children(
                 tasks
                     .iter()
-                    .map(|task| row(nimbus, task, cx).into_any_element())
+                    .map(|task| row(view, snapshot, task, cx).into_any_element())
                     .collect::<Vec<_>>(),
             )
             .into_any_element()
@@ -225,11 +297,13 @@ fn list(nimbus: &Nimbus, cx: &mut Context<Nimbus>) -> impl IntoElement {
         .child(body)
 }
 
-fn row(nimbus: &Nimbus, task: &Task, cx: &mut Context<Nimbus>) -> impl IntoElement {
-    let theme = nimbus.theme;
+fn row(view: &ListView, snapshot: &ListSnapshot, task: &Task, cx: &mut Context<ListView>) -> impl IntoElement {
+    let theme = snapshot.theme;
     let id = task.id;
-    let hovered = nimbus.hover == Some(HoverId::Row(id));
-    let project = task.project.and_then(|pid| nimbus.store.project(pid));
+    let hovered = view.hover == Some(id);
+    let project = task
+        .project
+        .and_then(|pid| snapshot.projects.iter().find(|project| project.id == pid));
 
     div()
         .with_animation(
@@ -254,13 +328,14 @@ fn row(nimbus: &Nimbus, task: &Task, cx: &mut Context<Nimbus>) -> impl IntoEleme
                 .rounded_md()
                 .cursor_pointer()
                 .on_click(cx.listener(
-                    move |this, _: &ClickEvent, window: &mut Window, cx: &mut Context<Nimbus>| {
-                        this.toggle(id, window, cx);
+                    move |this, _: &ClickEvent, window: &mut Window, cx: &mut Context<ListView>| {
+                        let parent = this.parent.clone();
+                        parent.update(cx, |nimbus, cx| nimbus.toggle(id, window, cx));
                     },
                 ))
                 .on_hover(cx.listener(
-                    move |this, hovered: &bool, _: &mut Window, cx: &mut Context<Nimbus>| {
-                        this.set_hover(HoverId::Row(id), *hovered, cx);
+                    move |this, hovered: &bool, _: &mut Window, cx: &mut Context<ListView>| {
+                        this.set_hover(id, *hovered, cx);
                     },
                 ))
                 .child(checkbox(id, task.done, theme))
@@ -312,7 +387,7 @@ fn priority_button(
     id: TaskId,
     priority: model::Priority,
     theme: Theme,
-    cx: &mut Context<Nimbus>,
+    cx: &mut Context<ListView>,
 ) -> impl IntoElement {
     div()
         .id(("priority", id))
@@ -323,9 +398,10 @@ fn priority_button(
         .rounded_md()
         .cursor_pointer()
         .hover(|style| style.bg(theme.raised))
-        .on_click(cx.listener(move |this, _: &ClickEvent, window: &mut Window, cx: &mut Context<Nimbus>| {
+        .on_click(cx.listener(move |this, _: &ClickEvent, window: &mut Window, cx: &mut Context<ListView>| {
             cx.stop_propagation();
-            this.cycle_priority(id, window, cx);
+            let parent = this.parent.clone();
+            parent.update(cx, |nimbus, cx| nimbus.cycle_priority(id, window, cx));
         }))
         .child(priority_dot(priority, theme))
 }
@@ -334,7 +410,7 @@ fn delete_button(
     id: TaskId,
     hovered: bool,
     theme: Theme,
-    cx: &mut Context<Nimbus>,
+    cx: &mut Context<ListView>,
 ) -> impl IntoElement {
     div()
         .id(("delete", id))
@@ -345,12 +421,13 @@ fn delete_button(
         .rounded_md()
         .cursor_pointer()
         .hover(|style| style.bg(theme.danger_soft))
-        .on_click(cx.listener(move |this, _: &ClickEvent, window: &mut Window, cx: &mut Context<Nimbus>| {
+        .on_click(cx.listener(move |this, _: &ClickEvent, window: &mut Window, cx: &mut Context<ListView>| {
             cx.stop_propagation();
             // The button fades out when the row is not hovered, so make sure a
             // stray click on an invisible target cannot delete anything.
-            if this.hover == Some(HoverId::Row(id)) {
-                this.delete(id, window, cx);
+            if this.hover == Some(id) {
+                let parent = this.parent.clone();
+                parent.update(cx, |nimbus, cx| nimbus.delete(id, window, cx));
             }
         }))
         .with_spring(
@@ -364,10 +441,10 @@ fn delete_button(
 
 // -- empty states ---------------------------------------------------------
 
-fn empty_state_for(nimbus: &Nimbus) -> gpui::AnyElement {
-    let theme = nimbus.theme;
+fn empty_state_for(snapshot: &ListSnapshot) -> gpui::AnyElement {
+    let theme = snapshot.theme;
 
-    if !nimbus.query.trim().is_empty() {
+    if !snapshot.query.trim().is_empty() {
         return empty_state(
             theme,
             icons::search(theme.text_faint, 44.0),
@@ -377,7 +454,7 @@ fn empty_state_for(nimbus: &Nimbus) -> gpui::AnyElement {
         .into_any_element();
     }
 
-    match nimbus.scope {
+    match snapshot.scope {
         Scope::View(View::Inbox) => empty_state(
             theme,
             icons::inbox(theme.text_faint, 44.0),

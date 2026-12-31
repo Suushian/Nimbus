@@ -1,8 +1,12 @@
 //! The application window: layout, interaction and motion.
 //!
 //! [`Nimbus`] is the root view. It owns the [`Store`], the current [`Scope`],
-//! the sort order, the search query and the two [`TextField`] entities, and
-//! composes the interface from the `sidebar` and `content` modules.
+//! the sort order, the search query and the composer [`TextField`] entity,
+//! and composes the interface from two child views — the sidebar/ribbon
+//! (`sidebar::SidebarView`, which owns the search field) and the task list
+//! (`content::ListView`) — each of which owns only its local hover state and
+//! reads the rest from here through an entity handle. See
+//! `docs/PERFORMANCE.md` Phase 2 for why the split exists.
 //!
 //! Nothing here mutates state during `render`; all changes happen in event
 //! handlers, which then call `cx.notify()`.
@@ -43,16 +47,6 @@ pub(crate) mod actions {
     ]);
 }
 
-/// Which interactive element the pointer is currently over. Hover is tracked in
-/// the view rather than in each row so that a single spring can drive every
-/// highlight, which is what makes the whole surface feel like one material.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum HoverId {
-    Row(TaskId),
-    Project(ProjectId),
-    NewProject,
-}
-
 pub struct Nimbus {
     pub(crate) store: Store,
     pub(crate) scope: Scope,
@@ -61,8 +55,10 @@ pub struct Nimbus {
     pub(crate) sidebar_open: bool,
     pub(crate) theme: Theme,
     pub(crate) input: gpui::Entity<TextField>,
-    pub(crate) search: gpui::Entity<TextField>,
-    pub(crate) hover: Option<HoverId>,
+    /// Ribbon + sidebar child view (owns the search field and project hover).
+    pub(crate) sidebar: gpui::Entity<sidebar::SidebarView>,
+    /// Task-list child view (owns row hover).
+    pub(crate) list: gpui::Entity<content::ListView>,
     /// The last task deleted, kept so `Undo` can put it back.
     pub(crate) undo: Option<Task>,
     /// Cached film-grain SVG document, keyed by `grain_size`. Rebuilt only
@@ -75,10 +71,17 @@ pub struct Nimbus {
 impl Nimbus {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let input = cx.new(TextField::new);
-        let search = cx.new(TextField::search);
         window.focus(&input.focus_handle(cx), cx);
 
-        let this = Self {
+        // Child views get a handle to this entity for reading shared state
+        // and forwarding mutations; they own no task data themselves. The
+        // search field now lives in the sidebar view, which mirrors its
+        // text into `query` here (see `SidebarView::new`).
+        let parent = cx.entity();
+        let sidebar = cx.new(|cx| sidebar::SidebarView::new(parent.clone(), cx));
+        let list = cx.new(|cx| content::ListView::new(parent, cx));
+
+        Self {
             store: Store::load(),
             scope: Scope::View(View::Today),
             sort: Sort::Manual,
@@ -86,25 +89,12 @@ impl Nimbus {
             sidebar_open: true,
             theme: Theme::dark(),
             input,
-            search,
-            hover: None,
+            sidebar,
+            list,
             undo: None,
             grain_document: std::sync::Arc::from(""),
             grain_size: (0, 0),
-        };
-
-        // The search field owns its text; mirror it into the view so the list
-        // can filter as the user types.
-        cx.observe(&this.search, |this, search, cx| {
-            let text = search.read(cx).content().to_string();
-            if text != this.query {
-                this.query = text;
-            }
-            cx.notify();
-        })
-        .detach();
-
-        this
+        }
     }
 
     // -- persistence -------------------------------------------------------
@@ -141,9 +131,9 @@ impl Nimbus {
     }
 
     fn on_clear(&mut self, _: &ClearInput, window: &mut Window, cx: &mut Context<Self>) {
-        if self.search.read(cx).is_focused(window) {
-            self.search
-                .update(cx, |search, cx| search.clear(window, cx));
+        if self.sidebar.read(cx).is_search_focused(window, cx) {
+            let sidebar = self.sidebar.clone();
+            sidebar.update(cx, |sidebar, cx| sidebar.clear_search(window, cx));
             self.query.clear();
             window.focus(&self.input.focus_handle(cx), cx);
             cx.notify();
@@ -165,7 +155,8 @@ impl Nimbus {
 
     fn on_focus_search(&mut self, _: &FocusSearch, window: &mut Window, cx: &mut Context<Self>) {
         self.sidebar_open = true;
-        window.focus(&self.search.focus_handle(cx), cx);
+        let sidebar = self.sidebar.clone();
+        sidebar.update(cx, |sidebar, cx| sidebar.focus_search(window, cx));
         cx.notify();
     }
 
@@ -175,6 +166,13 @@ impl Nimbus {
     }
 
     fn on_new_project(&mut self, _: &NewProject, _: &mut Window, cx: &mut Context<Self>) {
+        self.create_project(cx);
+    }
+
+    /// Creates a project with the next default name and opens it. Shared by
+    /// the keyboard action above and the sidebar's "New project" row (which
+    /// reaches it through the parent entity handle).
+    pub(crate) fn create_project(&mut self, cx: &mut Context<Self>) {
         let name = self.store.next_project_name();
         let id = self.store.add_project(&name);
         self.scope = Scope::Project(id);
@@ -247,22 +245,6 @@ impl Nimbus {
         if let Some(task) = self.undo.take() {
             self.store.restore(task);
             self.persist(cx);
-        }
-    }
-
-    /// Records which element the pointer is over, so every highlight can spring
-    /// towards a single shared source of truth.
-    pub(crate) fn set_hover(&mut self, target: HoverId, hovered: bool, cx: &mut Context<Self>) {
-        let next = if hovered {
-            Some(target)
-        } else if self.hover == Some(target) {
-            None
-        } else {
-            self.hover
-        };
-        if next != self.hover {
-            self.hover = next;
-            cx.notify();
         }
     }
 
@@ -432,9 +414,8 @@ impl Render for Nimbus {
                     .flex()
                     .flex_1()
                     .min_h_0()
-                    .child(sidebar::render_ribbon(self, cx))
-                    .child(sidebar::render_sidebar(self, window, cx))
-                    .child(content::render(self, window, cx)),
+                    .child(self.sidebar.clone())
+                    .child(content::render(self, &self.list, window, cx)),
             )
             // Last child, so it paints over the whole interface. It carries no
             // listeners, so it creates no hitbox and cannot intercept a click.

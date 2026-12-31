@@ -2,21 +2,28 @@
 //!
 //! The ribbon is a narrow strip of view icons in the style of Obsidian's left
 //! rail; the sidebar holds search, projects and a small daily summary, closer
-//! to Notion's navigation panel. Both are pure functions of [`Nimbus`]' state —
-//! every interactive element reports back through `cx.listener` and the view
-//! re-renders.
+//! to Notion's navigation panel.
+//!
+//! Ribbon + sidebar together are one independent child view ([`SidebarView`],
+//! Phase 2 of the performance work in `docs/PERFORMANCE.md`): it owns the
+//! search field entity and the project-hover state locally, so hovering a
+//! project or typing in search re-renders only this region. It reads an
+//! owned [`SidebarSnapshot`] of the parent [`Nimbus`] each render (scope,
+//! sort, projects with counts, daily totals) and forwards mutations back to
+//! the parent entity, which stays the single owner of the store.
 
 use gpui::{
-    AnimationExt as _, AnimationPhase, ClickEvent, Context, SpringAnimation, Window, div, prelude::*,
-    px, relative, rgb,
+    AnimationExt as _, AnimationPhase, App, ClickEvent, Context, Entity, Render, SpringAnimation,
+    Window, div, prelude::*, px, relative, rgb,
 };
 
 use crate::{
     components::{count_pill, glass_pane, project_dot, section_label},
     icons,
-    model::{Project, Scope, Sort, View},
+    model::{Project, ProjectId, Scope, Sort, View},
     theme::{self, Theme},
-    ui::{HoverId, Nimbus},
+    text_field::TextField,
+    ui::Nimbus,
 };
 
 /// Pitch of a ribbon item: its height plus the gap below it.
@@ -24,11 +31,132 @@ const RIBBON_PITCH: f32 = 40.0;
 /// Height of a single ribbon button.
 const RIBBON_BUTTON: f32 = 36.0;
 
+/// Which element of the sidebar the pointer is over. Local to
+/// [`SidebarView`] — this is the state that used to live on the root view and
+/// re-render the whole window on every hover change.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SidebarHover {
+    Project(ProjectId),
+    NewProject,
+}
+
+/// Owned copy of exactly the parent state the sidebar renders from —
+/// see `content::ListSnapshot` for why a snapshot rather than a borrow.
+struct SidebarSnapshot {
+    theme: Theme,
+    scope: Scope,
+    sort: Sort,
+    sidebar_open: bool,
+    /// Each project with its live task count, in store order.
+    projects: Vec<(Project, usize)>,
+    completed_today: usize,
+    done: usize,
+    total: usize,
+}
+
+impl SidebarSnapshot {
+    fn from_parent(parent: &Nimbus) -> Self {
+        let projects = parent
+            .store
+            .projects()
+            .iter()
+            .map(|project| (project.clone(), parent.store.project_count(project.id)))
+            .collect::<Vec<_>>();
+        let (done, total) = parent.store.counts();
+        Self {
+            theme: parent.theme,
+            scope: parent.scope,
+            sort: parent.sort,
+            sidebar_open: parent.sidebar_open,
+            projects,
+            completed_today: parent.store.completed_today(),
+            done,
+            total,
+        }
+    }
+}
+
+/// The ribbon + sidebar as an independent view: search field and hover state
+/// are local; everything else is read from (and written back to) the parent.
+pub struct SidebarView {
+    parent: Entity<Nimbus>,
+    search: Entity<TextField>,
+    hover: Option<SidebarHover>,
+}
+
+impl SidebarView {
+    pub fn new(parent: Entity<Nimbus>, cx: &mut Context<Self>) -> Self {
+        let search = cx.new(TextField::search);
+        let this = Self {
+            parent,
+            search,
+            hover: None,
+        };
+
+        // The search field owns its text; mirror it into the parent so the
+        // task list can filter as the user types. Typing in search now
+        // notifies the parent (for the list) instead of the whole window
+        // through a root-owned field.
+        cx.observe(&this.search, |this, search, cx| {
+            let text = search.read(cx).content().to_string();
+            if this.parent.read(cx).query != text {
+                let parent = this.parent.clone();
+                parent.update(cx, |nimbus, cx| {
+                    nimbus.query = text;
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
+
+        this
+    }
+
+    fn set_hover(&mut self, target: SidebarHover, hovered: bool, cx: &mut Context<Self>) {
+        let next = if hovered {
+            Some(target)
+        } else if self.hover == Some(target) {
+            None
+        } else {
+            self.hover
+        };
+        if next != self.hover {
+            self.hover = next;
+            cx.notify();
+        }
+    }
+
+    /// Whether the search box currently has keyboard focus (for Esc routing
+    /// in the root view's clear action).
+    pub fn is_search_focused(&self, window: &Window, cx: &App) -> bool {
+        self.search.read(cx).is_focused(window)
+    }
+
+    pub fn clear_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.search.update(cx, |search, cx| search.clear(window, cx));
+    }
+
+    pub fn focus_search(&self, window: &mut Window, cx: &mut App) {
+        window.focus(&self.search.focus_handle(cx), cx);
+    }
+}
+
+impl Render for SidebarView {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let snapshot = SidebarSnapshot::from_parent(self.parent.read(cx));
+        div()
+            .flex()
+            .h_full()
+            .child(render_ribbon(self, &snapshot, cx))
+            .child(render_sidebar(self, &snapshot, window, cx))
+    }
+}
+
 // -- ribbon ---------------------------------------------------------------
 
 /// The icon rail on the far left.
-pub(crate) fn render_ribbon(nimbus: &Nimbus, cx: &mut Context<Nimbus>) -> impl IntoElement {
-    let theme = nimbus.theme;
+fn render_ribbon(view: &SidebarView, snapshot: &SidebarSnapshot, cx: &mut Context<SidebarView>) -> impl IntoElement {
+    let theme = snapshot.theme;
 
     glass_pane(theme, theme.ribbon)
         .flex()
@@ -49,37 +177,43 @@ pub(crate) fn render_ribbon(nimbus: &Nimbus, cx: &mut Context<Nimbus>) -> impl I
                 .items_center()
                 .gap_1()
                 .w(px(40.0))
-                .child(ribbon_indicator(nimbus))
+                .child(ribbon_indicator(snapshot))
                 .children(
                     View::ALL
                         .iter()
-                        .map(|view| view_button(nimbus, *view, cx).into_any_element())
+                        .map(|entry| view_button(view, snapshot, *entry, cx).into_any_element())
                         .collect::<Vec<_>>(),
                 ),
         )
         .child(div().flex_1())
         .child(ribbon_button(
             "sort",
-            sort_icon(nimbus.sort, theme),
-            cx.listener(|this, _: &ClickEvent, _: &mut Window, cx: &mut Context<Nimbus>| {
-                this.sort = this.sort.next();
-                cx.notify();
+            sort_icon(snapshot.sort, theme),
+            cx.listener(|this, _: &ClickEvent, _: &mut Window, cx: &mut Context<SidebarView>| {
+                let parent = this.parent.clone();
+                parent.update(cx, |nimbus, cx| {
+                    nimbus.sort = nimbus.sort.next();
+                    cx.notify();
+                });
             }),
             theme,
         ))
         .child(ribbon_button(
             "sidebar",
             icons::sidebar(
-                if nimbus.sidebar_open {
+                if snapshot.sidebar_open {
                     theme.text_muted
                 } else {
                     theme.accent
                 },
                 20.0,
             ),
-            cx.listener(|this, _: &ClickEvent, _: &mut Window, cx: &mut Context<Nimbus>| {
-                this.sidebar_open = !this.sidebar_open;
-                cx.notify();
+            cx.listener(|this, _: &ClickEvent, _: &mut Window, cx: &mut Context<SidebarView>| {
+                let parent = this.parent.clone();
+                parent.update(cx, |nimbus, cx| {
+                    nimbus.sidebar_open = !nimbus.sidebar_open;
+                    cx.notify();
+                });
             }),
             theme,
         ))
@@ -104,9 +238,9 @@ fn brand_mark(theme: Theme) -> impl IntoElement {
 }
 
 /// The sliding highlight behind the active view icon.
-fn ribbon_indicator(nimbus: &Nimbus) -> impl IntoElement {
-    let theme = nimbus.theme;
-    let (target, visible) = match nimbus.scope {
+fn ribbon_indicator(snapshot: &SidebarSnapshot) -> impl IntoElement {
+    let theme = snapshot.theme;
+    let (target, visible) = match snapshot.scope {
         Scope::View(view) => (view.index(), 1.0),
         Scope::Project(_) => (0.0, 0.0),
     };
@@ -138,9 +272,9 @@ fn ribbon_indicator(nimbus: &Nimbus) -> impl IntoElement {
         )
 }
 
-fn view_button(nimbus: &Nimbus, view: View, cx: &mut Context<Nimbus>) -> impl IntoElement {
-    let theme = nimbus.theme;
-    let active = nimbus.scope == Scope::View(view);
+fn view_button(_view_self: &SidebarView, snapshot: &SidebarSnapshot, view: View, cx: &mut Context<SidebarView>) -> impl IntoElement {
+    let theme = snapshot.theme;
+    let active = snapshot.scope == Scope::View(view);
     let color = if active { theme.accent } else { theme.text_muted };
 
     div()
@@ -152,8 +286,9 @@ fn view_button(nimbus: &Nimbus, view: View, cx: &mut Context<Nimbus>) -> impl In
         .rounded_md()
         .cursor_pointer()
         .when(!active, |el| el.hover(|style| style.bg(theme.panel_hi)))
-        .on_click(cx.listener(move |this, _: &ClickEvent, window: &mut Window, cx: &mut Context<Nimbus>| {
-            this.set_scope(Scope::View(view), window, cx);
+        .on_click(cx.listener(move |this, _: &ClickEvent, window: &mut Window, cx: &mut Context<SidebarView>| {
+            let parent = this.parent.clone();
+            parent.update(cx, |nimbus, cx| nimbus.set_scope(Scope::View(view), window, cx));
         }))
         .child(match view {
             View::Inbox => icons::inbox(color, 20.0),
@@ -195,13 +330,14 @@ fn ribbon_button(
 
 /// The navigation panel. Its width is spring-driven, so collapsing it is a
 /// single continuous motion rather than a jump.
-pub(crate) fn render_sidebar(
-    nimbus: &Nimbus,
+fn render_sidebar(
+    view: &SidebarView,
+    snapshot: &SidebarSnapshot,
     window: &mut Window,
-    cx: &mut Context<Nimbus>,
+    cx: &mut Context<SidebarView>,
 ) -> impl IntoElement {
-    let theme = nimbus.theme;
-    let open = nimbus.sidebar_open;
+    let theme = snapshot.theme;
+    let open = snapshot.sidebar_open;
 
     glass_pane(theme, theme.sidebar)
         .flex()
@@ -215,10 +351,10 @@ pub(crate) fn render_sidebar(
                 .h_full()
                 .border_r_1()
                 .border_color(theme.border)
-                .child(search_field(nimbus, window, cx))
-                .child(projects_section(nimbus, cx))
+                .child(search_field(view, snapshot, window, cx))
+                .child(projects_section(view, snapshot, cx))
                 .child(div().flex_1())
-                .child(daily_summary(nimbus)),
+                .child(daily_summary(snapshot)),
         )
         .with_spring(
             "sidebar-width",
@@ -231,12 +367,13 @@ pub(crate) fn render_sidebar(
 }
 
 fn search_field(
-    nimbus: &Nimbus,
+    view: &SidebarView,
+    snapshot: &SidebarSnapshot,
     window: &mut Window,
-    cx: &mut Context<Nimbus>,
+    cx: &mut Context<SidebarView>,
 ) -> impl IntoElement {
-    let theme = nimbus.theme;
-    let focused = nimbus.search.read(cx).is_focused(window);
+    let theme = snapshot.theme;
+    let focused = view.search.read(cx).is_focused(window);
 
     div()
         .flex()
@@ -251,7 +388,7 @@ fn search_field(
         .bg(theme.panel)
         .border_1()
         .child(icons::search(theme.text_faint, 14.0))
-        .child(nimbus.search.clone())
+        .child(view.search.clone())
         .with_spring(
             "search-border",
             SpringAnimation::new(theme::SPRING_SMOOTH).with_epsilon(theme::SPRING_EPSILON)
@@ -264,8 +401,8 @@ fn search_field(
         )
 }
 
-fn projects_section(nimbus: &Nimbus, cx: &mut Context<Nimbus>) -> impl IntoElement {
-    let theme = nimbus.theme;
+fn projects_section(view: &SidebarView, snapshot: &SidebarSnapshot, cx: &mut Context<SidebarView>) -> impl IntoElement {
+    let theme = snapshot.theme;
 
     div()
         .flex()
@@ -275,21 +412,20 @@ fn projects_section(nimbus: &Nimbus, cx: &mut Context<Nimbus>) -> impl IntoEleme
         .pt_3()
         .child(section_label("PROJECTS", theme))
         .children(
-            nimbus.store
-                .projects()
+            snapshot
+                .projects
                 .iter()
-                .map(|project| project_row(nimbus, project, cx).into_any_element())
+                .map(|(project, count)| project_row(view, snapshot, project, *count, cx).into_any_element())
                 .collect::<Vec<_>>(),
         )
-        .child(new_project_row(nimbus, cx))
+        .child(new_project_row(view, snapshot, cx))
 }
 
-fn project_row(nimbus: &Nimbus, project: &Project, cx: &mut Context<Nimbus>) -> impl IntoElement {
-    let theme = nimbus.theme;
+fn project_row(view: &SidebarView, snapshot: &SidebarSnapshot, project: &Project, count: usize, cx: &mut Context<SidebarView>) -> impl IntoElement {
+    let theme = snapshot.theme;
     let id = project.id;
-    let active = nimbus.scope == Scope::Project(id);
-    let hovered = nimbus.hover == Some(HoverId::Project(id));
-    let count = nimbus.store.project_count(id);
+    let active = snapshot.scope == Scope::Project(id);
+    let hovered = view.hover == Some(SidebarHover::Project(id));
     let color: gpui::Hsla = rgb(project.color).into();
 
     div()
@@ -301,11 +437,12 @@ fn project_row(nimbus: &Nimbus, project: &Project, cx: &mut Context<Nimbus>) -> 
         .px_2()
         .rounded_md()
         .cursor_pointer()
-        .on_click(cx.listener(move |this, _: &ClickEvent, window: &mut Window, cx: &mut Context<Nimbus>| {
-            this.set_scope(Scope::Project(id), window, cx);
+        .on_click(cx.listener(move |this, _: &ClickEvent, window: &mut Window, cx: &mut Context<SidebarView>| {
+            let parent = this.parent.clone();
+            parent.update(cx, |nimbus, cx| nimbus.set_scope(Scope::Project(id), window, cx));
         }))
-        .on_hover(cx.listener(move |this, hovered: &bool, _: &mut Window, cx: &mut Context<Nimbus>| {
-            this.set_hover(HoverId::Project(id), *hovered, cx);
+        .on_hover(cx.listener(move |this, hovered: &bool, _: &mut Window, cx: &mut Context<SidebarView>| {
+            this.set_hover(SidebarHover::Project(id), *hovered, cx);
         }))
         .child(project_dot(color))
         .child(
@@ -332,10 +469,11 @@ fn project_row(nimbus: &Nimbus, project: &Project, cx: &mut Context<Nimbus>) -> 
                 .cursor_pointer()
                 .opacity(if hovered && !active { 1.0 } else { 0.0 })
                 .hover(|style| style.bg(theme.danger_soft))
-                .on_click(cx.listener(move |this, _: &ClickEvent, window: &mut Window, cx: &mut Context<Nimbus>| {
+                .on_click(cx.listener(move |this, _: &ClickEvent, window: &mut Window, cx: &mut Context<SidebarView>| {
                     cx.stop_propagation();
-                    if this.hover == Some(HoverId::Project(id)) {
-                        this.remove_project(id, window, cx);
+                    if this.hover == Some(SidebarHover::Project(id)) {
+                        let parent = this.parent.clone();
+                        parent.update(cx, |nimbus, cx| nimbus.remove_project(id, window, cx));
                     }
                 }))
                 .child(icons::close(theme.danger, 11.0)),
@@ -354,9 +492,9 @@ fn project_row(nimbus: &Nimbus, project: &Project, cx: &mut Context<Nimbus>) -> 
         )
 }
 
-fn new_project_row(nimbus: &Nimbus, cx: &mut Context<Nimbus>) -> impl IntoElement {
-    let theme = nimbus.theme;
-    let hovered = nimbus.hover == Some(HoverId::NewProject);
+fn new_project_row(view: &SidebarView, snapshot: &SidebarSnapshot, cx: &mut Context<SidebarView>) -> impl IntoElement {
+    let theme = snapshot.theme;
+    let hovered = view.hover == Some(SidebarHover::NewProject);
 
     div()
         .id("new-project")
@@ -367,14 +505,12 @@ fn new_project_row(nimbus: &Nimbus, cx: &mut Context<Nimbus>) -> impl IntoElemen
         .px_2()
         .rounded_md()
         .cursor_pointer()
-        .on_click(cx.listener(|this, _: &ClickEvent, _: &mut Window, cx: &mut Context<Nimbus>| {
-            let name = this.store.next_project_name();
-            let id = this.store.add_project(&name);
-            this.scope = Scope::Project(id);
-            this.persist(cx);
+        .on_click(cx.listener(|this, _: &ClickEvent, _: &mut Window, cx: &mut Context<SidebarView>| {
+            let parent = this.parent.clone();
+            parent.update(cx, |nimbus, cx| nimbus.create_project(cx));
         }))
-        .on_hover(cx.listener(|this, hovered: &bool, _: &mut Window, cx: &mut Context<Nimbus>| {
-            this.set_hover(HoverId::NewProject, *hovered, cx);
+        .on_hover(cx.listener(|this, hovered: &bool, _: &mut Window, cx: &mut Context<SidebarView>| {
+            this.set_hover(SidebarHover::NewProject, *hovered, cx);
         }))
         .child(
             div()
@@ -399,11 +535,11 @@ fn new_project_row(nimbus: &Nimbus, cx: &mut Context<Nimbus>) -> impl IntoElemen
 }
 
 /// A small daily summary pinned to the bottom of the sidebar.
-fn daily_summary(nimbus: &Nimbus) -> impl IntoElement {
-    let theme = nimbus.theme;
-    let (done, total) = nimbus.store.counts();
+fn daily_summary(snapshot: &SidebarSnapshot) -> impl IntoElement {
+    let theme = snapshot.theme;
+    let (done, total) = (snapshot.done, snapshot.total);
     let open = total - done;
-    let completed_today = nimbus.store.completed_today();
+    let completed_today = snapshot.completed_today;
     let fraction = if total == 0 {
         0.0
     } else {

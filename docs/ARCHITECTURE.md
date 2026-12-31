@@ -13,8 +13,8 @@ main.rs
   │  creates the App, binds keys, opens the one window
   ▼
 ui.rs  (Nimbus — the root view and the only owner of state)
-  ├── sidebar.rs   ribbon + navigation panel
-  └── content.rs   header + composer + task list + status bar
+  ├── sidebar.rs   SidebarView: ribbon + navigation panel + search field
+  └── content.rs   header + composer + status bar, and ListView: the task list
         │
         ├── components.rs   stateless widgets (ring, checkbox, badges, pills)
         └── text_field.rs   the only custom Element in the app
@@ -43,35 +43,43 @@ pub struct Nimbus {
     query: String,             // search text, mirrored from the search field
     sidebar_open: bool,
     theme: Theme,
-    input: Entity<TextField>,  // composer
-    search: Entity<TextField>, // sidebar search
-    hover: Option<HoverId>,    // what the pointer is over
-    undo: Option<Task>,        // last deleted task
+    input: Entity<TextField>,     // composer
+    sidebar: Entity<SidebarView>, // ribbon + sidebar (owns the search field)
+    list: Entity<ListView>,       // task list (owns row hover)
+    undo: Option<Task>,           // last deleted task
     grain_document: Arc<str>,  // cached grain SVG, keyed by grain_size
     grain_size: (u32, u32),
 }
 ```
 
-`sidebar` and `content` are **free functions**, not views. They take
-`&Nimbus` plus a `&mut Context<Nimbus>` and return `impl IntoElement`. This is
-the key structural decision: there is no per-row entity, so there is no
-lifecycle to manage, no message passing, and no risk of a row holding stale
-state. Every row is a pure function of the current `Nimbus`.
+The render functions in `sidebar` and `content` are still mostly free
+functions returning `impl IntoElement`, but since the Phase 2 performance
+work (`docs/PERFORMANCE.md`) they compose two **child views** instead of one
+root render: `sidebar::SidebarView` (ribbon + sidebar, owns the search
+`TextField` and the project hover) and `content::ListView` (the task list,
+owns row hover). Each child holds an `Entity<Nimbus>` handle, takes an owned
+snapshot of the parent state it needs on every render (`SidebarSnapshot` /
+`ListSnapshot` — visible tasks, projects with counts, query), and forwards
+mutations back through `parent.update(...)`. There is still no per-row
+entity: rows remain pure functions of the snapshot, so no row can hold stale
+state — but a hover now notifies only the region view that owns it, instead
+of re-rendering the whole window at 60 fps for a background fade.
 
-The cost is that a hover anywhere re-renders the whole window. For a task list
-of a few hundred rows that is free; it would not scale to ten thousand, and
-that is the trade-off being made.
+The header, composer, status bar and title bar stay in the root view: they
+change only when shared state changes, which is exactly when a root
+re-render is required anyway.
 
-### Why hover lives in the view
+### Why hover lives in the region view
 
-Each interactive element reports hover through `on_hover` into a single
-`hover: Option<HoverId>` field. Every highlight then springs towards a value
-derived from that one field:
+Each region view tracks hover in one local field (`ListView::hover:
+Option<TaskId>`, `SidebarView::hover: Option<SidebarHover>`), reported
+through `on_hover` listeners bound to that view's context. Every highlight
+then springs towards a value derived from that one field:
 
 ```rust
 .with_spring(
-    format!("row-bg-{id}"),
-    SpringAnimation::new(theme::SPRING_SMOOTH)
+    ("row-bg", id),
+    SpringAnimation::new(theme::SPRING_SMOOTH).with_epsilon(theme::SPRING_EPSILON)
         .to(AnimationPhase(if hovered { 1.0 } else { 0.0 })),
     move |el, phase| el.bg(theme.panel_hi.opacity(phase.0.clamp(0.0, 1.0))),
 )
@@ -104,14 +112,19 @@ Two instances exist — the composer (15px) and the search box (13px) — and
 `TextField::new` / `TextField::search` differ only in placeholder and type
 metrics. Everything else is shared.
 
-`Nimbus` mirrors the search field's content into `query` through
-`cx.observe`, because the field notifies its own entity, not the view:
+The search field lives in `SidebarView`, which mirrors its content into the
+root view's `query` through `cx.observe`, because the field notifies its own
+entity, not the views:
 
 ```rust
 cx.observe(&this.search, |this, search, cx| {
     let text = search.read(cx).content().to_string();
-    if text != this.query { this.query = text; }
-    cx.notify();
+    if this.parent.read(cx).query != text {
+        this.parent.update(cx, |nimbus, cx| {
+            nimbus.query = text;
+            cx.notify();
+        });
+    }
 }).detach();
 ```
 
