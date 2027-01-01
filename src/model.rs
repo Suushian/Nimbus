@@ -365,7 +365,6 @@ impl Sort {
     }
 }
 
-#[derive(Serialize, Deserialize)]
 /// User preferences, persisted inside the same JSON file as the tasks.
 /// Every field defaults (via `Default` + `#[serde(default)]`) so files
 /// written before the settings panel existed load with the historical
@@ -395,6 +394,7 @@ impl Default for Settings {
     }
 }
 
+#[derive(Serialize, Deserialize)]
 struct StoreFile {
     version: u32,
     tasks: Vec<Task>,
