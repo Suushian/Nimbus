@@ -18,7 +18,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use gpui::{
-    div, px, size, Animation, App, AppContext, Bounds, ClickEvent, Context, Entity, Focusable,
+    div, px, size, Animation, AnimationExt, App, AppContext, Bounds, ClickEvent, Context, Entity,
+    Focusable,
     KeyBinding, PathPromptOptions, Render, TaskExt, TitlebarOptions, Window,
     WindowBackgroundAppearance, WindowBounds, WindowControlArea, WindowOptions, prelude::*,
 };
@@ -711,7 +712,7 @@ impl Setup {
                                 ("install-bar", 0usize),
                                 Animation::new(Duration::from_millis(1400))
                                     .repeat()
-                                    .with_max_fps(60),
+                                    .with_max_fps(60.0),
                                 |el, delta| el.left(px(-96.0 + delta * 540.0)),
                             ),
                     ),
@@ -1362,10 +1363,9 @@ fn register_uninstall(dir: &Path) -> Result<(), String> {
 // -- entry point ------------------------------------------------------------------
 
 fn main() {
-    let uninstall = std::env::args()
-        .any(|arg| arg.eq_ignore_ascii_case("--uninstall") || arg.eq_ignore_ascii_case("/uninstall"));
-
     application().run(|cx: &mut App| {
+        let uninstall = std::env::args()
+            .any(|arg| arg.eq_ignore_ascii_case("--uninstall") || arg.eq_ignore_ascii_case("/uninstall"));
         cx.bind_keys([
             KeyBinding::new("backspace", text_field::Backspace, None),
             KeyBinding::new("delete", text_field::Delete, None),
@@ -1400,7 +1400,10 @@ fn main() {
                 }),
                 ..Default::default()
             },
-            |window, cx| cx.new(|cx| Setup::new(window, cx, uninstall)),
+            move |window, cx| {
+                let uninstall = uninstall;
+                cx.new(|cx| Setup::new(window, cx, uninstall))
+            },
         )
         .detach_and_log_err(cx);
 
