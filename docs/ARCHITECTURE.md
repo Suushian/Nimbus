@@ -129,6 +129,18 @@ cx.observe(&this.search, |this, search, cx| {
 }).detach();
 ```
 
+Typing is animated in the same module (all three fields — composer,
+search, rename editors — share it). A freshly inserted run pops in: it
+starts 3px raised and faded and its spring settles it in ~150ms, painted
+as before/inserted/after segments in `TextElement::prepaint` (the full
+line is still shaped for hit-testing). The caret glides to its target on
+a pixel-space spring instead of jumping. Both springs are advanced
+analytically (`SpringConfig::step`) in `paint` and request animation
+frames only while moving, so the field is fully idle the moment they
+settle — and `reduce_motion` snaps both instantly. IME composition text
+is exempt: it is already on screen while composing, so only committed
+insertions pop.
+
 ---
 
 ## Motion model

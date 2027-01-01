@@ -12,11 +12,12 @@
 //! no undo stack — just the behaviours a task title needs.
 
 use std::ops::Range;
+use std::time::Instant;
 
 use gpui::{
     App, Bounds, ClipboardItem, Context, CursorStyle, ElementInputHandler, Entity, EntityInputHandler,
     FocusHandle, Focusable, GlobalElementId, InspectorElementId, LayoutId, MouseButton, MouseDownEvent,
-    MouseMoveEvent, MouseUpEvent, PaintQuad, Pixels, Point, ShapedLine, SharedString, Style, TextAlign,
+    MouseMoveEvent, MouseUpEvent, PaintQuad, Pixels, Point, ShapedLine, SharedString, SpringConfig, SpringState, Style, TextAlign,
     TextRun, UTF16Selection, UnderlineStyle, Window, div, fill, point, prelude::*, px, rgba, size,
 };
 
@@ -34,6 +35,24 @@ gpui::actions!([
     Copy,
     Cut,
 ]);
+
+/// Caret glide spring — the theme's snappy preset, driven in pixel units.
+const CARET_SPRING: SpringConfig = crate::theme::SPRING_SNAPPY;
+/// Insertion-pop spring, driven in normalised 0..=1 progress.
+const POP_SPRING: SpringConfig = crate::theme::SPRING_SNAPPY;
+/// Caret settle tolerance, in pixels.
+const CARET_EPSILON_PX: f32 = 0.25;
+/// Insertion-pop settle tolerance, in normalised progress.
+const POP_EPSILON: f32 = 0.02;
+
+/// A just-inserted run of text still popping into place: it starts a few
+/// pixels raised and faded, then its spring settles it over ~150 ms.
+struct InsertionAnim {
+    /// Byte range of the inserted text in the current content.
+    range: Range<usize>,
+    spring: SpringState,
+    updated_at: Instant,
+}
 
 /// State of the text field.
 pub struct TextField {
@@ -53,6 +72,12 @@ pub struct TextField {
     last_layout: Option<ShapedLine>,
     last_bounds: Option<Bounds<Pixels>>,
     is_selecting: bool,
+    /// The most recent insertion, still popping into place.
+    insertion_anim: Option<InsertionAnim>,
+    /// Spring driving the caret's displayed x (in px). `None` until the
+    /// first paint positions it at the target.
+    caret_spring: Option<SpringState>,
+    caret_updated_at: Option<Instant>,
 }
 
 impl TextField {
@@ -89,6 +114,9 @@ impl TextField {
             last_layout: None,
             last_bounds: None,
             is_selecting: false,
+            insertion_anim: None,
+            caret_spring: None,
+            caret_updated_at: None,
         }
     }
 
@@ -155,6 +183,9 @@ impl TextField {
         self.last_layout = None;
         self.last_bounds = None;
         self.is_selecting = false;
+        self.insertion_anim = None;
+        self.caret_spring = None;
+        self.caret_updated_at = None;
         window.notify_text_input_changed(&self.focus_handle);
         cx.notify();
     }
@@ -168,6 +199,9 @@ impl TextField {
         self.selection_reversed = false;
         self.marked_range = None;
         self.is_selecting = false;
+        self.insertion_anim = None;
+        self.caret_spring = None;
+        self.caret_updated_at = None;
         window.notify_text_selection_changed(&self.focus_handle);
         cx.notify();
     }
@@ -453,6 +487,9 @@ impl EntityInputHandler for TextField {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // Text arriving through IME composition is already on screen
+        // while composing; only committed insertions pop in.
+        let was_marked = self.marked_range.is_some();
         let range = range_utf16
             .as_ref()
             .map(|range| self.range_from_utf16(range))
@@ -464,6 +501,15 @@ impl EntityInputHandler for TextField {
         self.selected_range = range.start + new_text.len()..range.start + new_text.len();
         self.selection_reversed = false;
         self.marked_range.take();
+        if !new_text.is_empty() && !was_marked {
+            self.insertion_anim = Some(InsertionAnim {
+                range: range.start..range.start + new_text.len(),
+                spring: SpringState::default(),
+                updated_at: Instant::now(),
+            });
+        } else {
+            self.insertion_anim = None;
+        }
         window.notify_text_input_changed(&self.focus_handle);
         cx.notify();
     }
@@ -500,6 +546,7 @@ impl EntityInputHandler for TextField {
             })
             .unwrap_or_else(|| range.start + new_text.len()..range.start + new_text.len());
         self.selection_reversed = false;
+        self.insertion_anim = None;
 
         window.notify_text_input_changed(&self.focus_handle);
         cx.notify();
@@ -566,6 +613,11 @@ pub struct PrepaintState {
     line: Option<ShapedLine>,
     cursor: Option<PaintQuad>,
     selection: Option<PaintQuad>,
+    /// Segmented paint (line, origin) used while an insertion pops in;
+    /// empty when the full `line` is painted instead.
+    segments: Vec<(ShapedLine, Point<Pixels>)>,
+    /// Where the caret belongs this frame (its spring chases it in paint).
+    caret_target_x: Pixels,
 }
 
 impl gpui::Element for TextElement {
@@ -655,12 +707,22 @@ impl gpui::Element for TextElement {
             .shape_line(display_text, font_size, &runs, None);
 
         let cursor_pos = line.x_for_index(cursor);
+        // The caret glides: until its spring settles it is drawn at the
+        // spring's current position rather than the target.
+        let display_cursor_x = if cx.reduce_motion() {
+            cursor_pos
+        } else {
+            input
+                .caret_spring
+                .map(|spring| px(spring.position))
+                .unwrap_or(cursor_pos)
+        };
         let (selection, cursor) = if selected_range.is_empty() {
             (
                 None,
                 Some(fill(
                     Bounds::new(
-                        point(bounds.left() + cursor_pos, bounds.top()),
+                        point(bounds.left() + display_cursor_x, bounds.top()),
                         size(px(2.0), bounds.bottom() - bounds.top()),
                     ),
                     input.caret_color,
@@ -684,10 +746,85 @@ impl gpui::Element for TextElement {
                 None,
             )
         };
+        // While freshly typed text pops in, paint the line as three
+        // segments — before / inserted / after — so the inserted run can
+        // rise and fade without disturbing the rest. The full `line` is
+        // still shaped above for hit-testing (`last_layout`).
+        let mut segments: Vec<(ShapedLine, Point<Pixels>)> = Vec::new();
+        if !cx.reduce_motion()
+            && !content.is_empty()
+            && input.marked_range.is_none()
+            && let Some(anim) = input.insertion_anim.as_ref()
+        {
+            let range = anim.range.clone();
+            if range.start <= range.end
+                && range.end <= display_text.len()
+                && display_text.is_char_boundary(range.start)
+                && display_text.is_char_boundary(range.end)
+            {
+                let progress = anim.spring.position.clamp(0.0, 1.0);
+                let run_for = |len: usize, color: gpui::Hsla| TextRun {
+                    len,
+                    font: style.font(),
+                    color,
+                    background_color: None,
+                    underline: None,
+                    strikethrough: None,
+                };
+                let prefix_width = if range.start > 0 {
+                    let prefix = window.text_system().shape_line(
+                        display_text[..range.start].into(),
+                        font_size,
+                        &[run_for(range.start, text_color)],
+                        None,
+                    );
+                    let width = prefix.width();
+                    segments.push((prefix, bounds.origin));
+                    width
+                } else {
+                    px(0.0)
+                };
+                let inserted = window.text_system().shape_line(
+                    display_text[range.clone()].into(),
+                    font_size,
+                    &[run_for(
+                        range.end - range.start,
+                        text_color.opacity(0.25 + 0.75 * progress),
+                    )],
+                    None,
+                );
+                let inserted_width = inserted.width();
+                segments.push((
+                    inserted,
+                    point(
+                        bounds.left() + prefix_width,
+                        bounds.top() - px(3.0 * (1.0 - progress)),
+                    ),
+                ));
+                if range.end < display_text.len() {
+                    let suffix = window.text_system().shape_line(
+                        display_text[range.end..].into(),
+                        font_size,
+                        &[run_for(display_text.len() - range.end, text_color)],
+                        None,
+                    );
+                    segments.push((
+                        suffix,
+                        point(
+                            bounds.left() + prefix_width + inserted_width,
+                            bounds.top(),
+                        ),
+                    ));
+                }
+            }
+        }
+
         PrepaintState {
             line: Some(line),
             cursor,
             selection,
+            segments,
+            caret_target_x: cursor_pos,
         }
     }
 
@@ -711,24 +848,103 @@ impl gpui::Element for TextElement {
             window.paint_quad(selection);
         }
         let line = prepaint.line.take().unwrap();
-        line.paint(
-            bounds.origin,
-            window.line_height(),
-            TextAlign::Left,
-            None,
-            window,
-            cx,
-        )
-        .unwrap();
+        if prepaint.segments.is_empty() {
+            line.paint(
+                bounds.origin,
+                window.line_height(),
+                TextAlign::Left,
+                None,
+                window,
+                cx,
+            )
+            .unwrap();
+        } else {
+            for (segment, origin) in prepaint.segments.drain(..) {
+                segment
+                    .paint(
+                        origin,
+                        window.line_height(),
+                        TextAlign::Left,
+                        None,
+                        window,
+                        cx,
+                    )
+                    .unwrap();
+            }
+        }
 
-        if focus_handle.is_focused(window) && let Some(cursor) = prepaint.cursor.take() {
+        let focused = focus_handle.is_focused(window);
+        if focused && let Some(cursor) = prepaint.cursor.take() {
             window.paint_quad(cursor);
         }
 
-        self.input.update(cx, |input, _cx| {
+        // Advance the caret and insertion springs by the elapsed time and
+        // keep the frame loop alive only while they are still moving —
+        // once settled, no frames are requested and the field goes fully
+        // idle again.
+        let target_x = prepaint.caret_target_x.as_f32();
+        let reduce_motion = cx.reduce_motion();
+        let mut needs_frame = false;
+        self.input.update(cx, |input, cx| {
             input.last_layout = Some(line);
             input.last_bounds = Some(bounds);
+            let now = Instant::now();
+
+            let caret_was_moving = input.caret_spring.is_some_and(|spring| {
+                !CARET_SPRING.is_settled(spring, target_x, CARET_EPSILON_PX)
+            });
+            let pop_was_active = input.insertion_anim.is_some();
+            if reduce_motion || !focused {
+                input.caret_spring = Some(SpringState {
+                    position: target_x,
+                    velocity: 0.0,
+                });
+                input.caret_updated_at = Some(now);
+                input.insertion_anim = None;
+            } else {
+                let spring = input.caret_spring.get_or_insert(SpringState {
+                    position: target_x,
+                    velocity: 0.0,
+                });
+                if let Some(updated_at) = input.caret_updated_at {
+                    let elapsed = now.saturating_duration_since(updated_at).as_secs_f32();
+                    *spring = CARET_SPRING.step(*spring, target_x, elapsed);
+                }
+                input.caret_updated_at = Some(now);
+                if CARET_SPRING.is_settled(*spring, target_x, CARET_EPSILON_PX) {
+                    *spring = SpringState {
+                        position: target_x,
+                        velocity: 0.0,
+                    };
+                } else {
+                    needs_frame = true;
+                }
+
+                let mut pop_settled = false;
+                if let Some(anim) = input.insertion_anim.as_mut() {
+                    let elapsed = now.saturating_duration_since(anim.updated_at).as_secs_f32();
+                    anim.spring = POP_SPRING.step(anim.spring, 1.0, elapsed);
+                    anim.updated_at = now;
+                    if POP_SPRING.is_settled(anim.spring, 1.0, POP_EPSILON) {
+                        pop_settled = true;
+                    } else {
+                        needs_frame = true;
+                    }
+                }
+                if pop_settled {
+                    input.insertion_anim = None;
+                }
+            }
+
+            // One extra frame paints the settled state exactly; after
+            // that the springs have nothing left to say.
+            if needs_frame || caret_was_moving || pop_was_active {
+                cx.notify();
+            }
         });
+        if needs_frame {
+            window.request_animation_frame();
+        }
     }
 }
 
