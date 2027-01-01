@@ -38,16 +38,42 @@ use crate::{
 /// `stroke-dashoffset` changes each frame and therefore missed GPUI's sprite
 /// cache on every single frame. A vector stroke painted by `canvas` costs
 /// neither: no document, no raster, no cache key.
+/// What a ring shows in its centre.
+enum RingCenter {
+    /// Animated percentage of the fraction (the header completion ring).
+    Percent,
+    /// Fixed text supplied by the caller (the focus timer's clock).
+    Label(String),
+}
+
 pub fn progress_ring(fraction: f32, size: f32, theme: Theme) -> impl IntoElement {
-    const STROKE: f32 = 7.0;
+    ring(fraction, size, 7.0, "progress-ring", RingCenter::Percent, theme)
+}
+
+/// The large ring used by focus mode, with a custom centre label (the
+/// remaining time). The fraction springs towards its target, which smooths
+/// the focus timer's 100 ms tick updates into continuous motion.
+pub fn timer_ring(fraction: f32, size: f32, label: String, theme: Theme) -> impl IntoElement {
+    ring(fraction, size, 10.0, "timer-ring", RingCenter::Label(label), theme)
+}
+
+fn ring(
+    fraction: f32,
+    size: f32,
+    stroke_width: f32,
+    spring_id: &'static str,
+    center: RingCenter,
+    theme: Theme,
+) -> impl IntoElement {
     /// Segments around the full circle. At the rendered sizes used here
-    /// (56 px) 96 segments put each vertex well under a device pixel from the
-    /// true circle, so the polyline is indistinguishable from an arc.
+    /// (56 px and the 210 px focus ring) 96 segments keep each vertex well
+    /// under a device pixel from the true circle, so the polyline is
+    /// indistinguishable from an arc.
     const SEGMENTS: u32 = 96;
 
     div().relative().size(px(size)).child(
         div().absolute().inset_0().with_spring(
-            "progress-ring",
+            spring_id,
             SpringAnimation::new(theme::SPRING_SMOOTH).with_epsilon(theme::SPRING_EPSILON)
                 .to(AnimationPhase(fraction.clamp(0.0, 1.0)))
                 .from(AnimationPhase(0.0)),
@@ -60,7 +86,7 @@ pub fn progress_ring(fraction: f32, size: f32, theme: Theme) -> impl IntoElement
                         move |bounds, _, window, _| {
                             let center_x = bounds.origin.x.as_f32() + bounds.size.width.as_f32() / 2.0;
                             let center_y = bounds.origin.y.as_f32() + bounds.size.height.as_f32() / 2.0;
-                            let radius = (bounds.size.width.as_f32() - STROKE) / 2.0;
+                            let radius = (bounds.size.width.as_f32() - stroke_width) / 2.0;
                             let on_ring = |angle: f32| {
                                 point(
                                     px(center_x + radius * angle.cos()),
@@ -72,7 +98,7 @@ pub fn progress_ring(fraction: f32, size: f32, theme: Theme) -> impl IntoElement
                             let start = -std::f32::consts::FRAC_PI_2;
 
                             // Track: the full circle in the raised tint.
-                            let mut track = PathBuilder::stroke(px(STROKE));
+                            let mut track = PathBuilder::stroke(px(stroke_width));
                             for i in 0..=SEGMENTS {
                                 let angle = start + std::f32::consts::TAU * i as f32 / SEGMENTS as f32;
                                 if i == 0 {
@@ -90,9 +116,9 @@ pub fn progress_ring(fraction: f32, size: f32, theme: Theme) -> impl IntoElement
                             if value > 0.001 {
                                 let sweep = std::f32::consts::TAU * value;
                                 let segments = ((SEGMENTS as f32 * value).ceil() as u32).max(1);
-                                let mut arc = PathBuilder::stroke(px(STROKE)).with_style(
+                                let mut arc = PathBuilder::stroke(px(stroke_width)).with_style(
                                     PathStyle::Stroke(StrokeOptions {
-                                        line_width: STROKE,
+                                        line_width: stroke_width,
                                         line_cap: LineCap::Round,
                                         ..Default::default()
                                     }),
@@ -121,13 +147,20 @@ pub fn progress_ring(fraction: f32, size: f32, theme: Theme) -> impl IntoElement
                         .flex()
                         .items_center()
                         .justify_center()
-                        .child(
-                            div()
+                        .child(match &center {
+                            RingCenter::Percent => div()
                                 .text_xs()
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(theme.text)
-                                .child(format!("{:.0}%", value * 100.0)),
-                        ),
+                                .child(format!("{:.0}%", value * 100.0))
+                                .into_any_element(),
+                            RingCenter::Label(text) => div()
+                                .text_2xl()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(theme.text)
+                                .child(text.clone())
+                                .into_any_element(),
+                        }),
                 )
             },
         ),

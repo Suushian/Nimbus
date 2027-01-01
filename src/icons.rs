@@ -278,6 +278,25 @@ pub fn repeat(color: impl Into<Hsla>, size: f32) -> Svg {
     )
 }
 
+/// Crosshair — focus mode.
+pub fn crosshair(color: impl Into<Hsla>, size: f32) -> Svg {
+    icon(
+        r#"<circle cx="12" cy="12" r="9"/><path d="M21 12h-3M6 12H3M12 3v3M12 21v-3"/>"#,
+        color,
+        size,
+    )
+}
+
+/// Triangle — play / resume.
+pub fn play(color: impl Into<Hsla>, size: f32) -> Svg {
+    icon(r#"<path d="M7 4l13 8-13 8z"/>"#, color, size)
+}
+
+/// Two bars — pause.
+pub fn pause(color: impl Into<Hsla>, size: f32) -> Svg {
+    icon(r#"<path d="M9 5v14M15 5v14"/>"#, color, size)
+}
+
 /// Four-point sparkle — decorative accent.
 pub fn sparkle(color: impl Into<Hsla>, size: f32) -> Svg {
     icon(

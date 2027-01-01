@@ -268,6 +268,24 @@ respawns it in the future rather than instantly overdue. Un-completing a
 task never removes a spawned occurrence. Monthly advancement clamps the day
 to the target month's length (Jan 31 → Feb 28/29).
 
+### Focus mode
+
+The crosshair button on an open row starts a 25-minute focus session
+(`ui::FocusSession` on the root view). While a session runs, the main pane
+is replaced by `content::focus_view` — a large `timer_ring` with the
+remaining clock, the task title, and Pause/Resume, Complete and Stop
+controls (Esc also stops). The session is deliberately not persisted.
+
+The one timer in the app lives here: `Nimbus::start_focus` spawns a GPUI
+task that wakes every 100 ms, updates the session (flipping it to
+*finished* at zero), and notifies. It captures the session id and stops
+itself when the session ends, is replaced, or finishes — so outside a
+session nothing wakes, and the idle-CPU rule in `docs/PERFORMANCE.md` still
+holds. The ring springs towards the tick fraction, which smooths the
+100 ms steps into continuous motion. Completing from focus mode goes
+through the normal `toggle` path, so recurring tasks spawn their next
+occurrence as usual.
+
 ---
 
 ## Filtering pipeline

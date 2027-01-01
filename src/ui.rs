@@ -11,6 +11,8 @@
 //! Nothing here mutates state during `render`; all changes happen in event
 //! handlers, which then call `cx.notify()`.
 
+use std::time::{Duration, Instant};
+
 use gpui::{
     App, ClickEvent, Context, Focusable, MouseButton, MouseDownEvent, Render, Window,
     WindowControlArea, div, prelude::*, px,
@@ -47,6 +49,52 @@ pub(crate) mod actions {
     ]);
 }
 
+/// Length of one focus (Pomodoro) session.
+pub(crate) const FOCUS_DURATION: Duration = Duration::from_secs(25 * 60);
+
+/// A running focus session on one task. Elapsed time is tracked as
+/// `elapsed_before_pause` plus the current running stretch, so pausing is
+/// just a matter of folding the stretch into the accumulator.
+pub(crate) struct FocusSession {
+    /// Session id, matched against the timer loop that spawned it.
+    pub(crate) id: u64,
+    pub(crate) task_id: TaskId,
+    /// Title snapshot taken at start; the task itself may be edited or
+    /// deleted while focusing, and the view must not break.
+    pub(crate) title: String,
+    started_at: Instant,
+    elapsed_before_pause: Duration,
+    paused: bool,
+    finished: bool,
+}
+
+impl FocusSession {
+    pub(crate) fn elapsed(&self, now: Instant) -> Duration {
+        self.elapsed_before_pause
+            + if self.paused {
+                Duration::ZERO
+            } else {
+                now.duration_since(self.started_at)
+            }
+    }
+
+    pub(crate) fn remaining(&self, now: Instant) -> Duration {
+        FOCUS_DURATION.saturating_sub(self.elapsed(now))
+    }
+
+    pub(crate) fn fraction(&self, now: Instant) -> f32 {
+        (self.elapsed(now).as_secs_f32() / FOCUS_DURATION.as_secs_f32()).clamp(0.0, 1.0)
+    }
+
+    pub(crate) fn is_paused(&self) -> bool {
+        self.paused
+    }
+
+    pub(crate) fn is_finished(&self) -> bool {
+        self.finished
+    }
+}
+
 pub struct Nimbus {
     pub(crate) store: Store,
     pub(crate) scope: Scope,
@@ -61,6 +109,12 @@ pub struct Nimbus {
     pub(crate) list: gpui::Entity<content::ListView>,
     /// The last task deleted, kept so `Undo` can put it back.
     pub(crate) undo: Option<Task>,
+    /// Active focus session, if any. While set, the main pane shows the
+    /// focus timer instead of the list (see `content::focus_view`).
+    pub(crate) focus: Option<FocusSession>,
+    /// Monotonic id handed to each focus session; the timer loop captures
+    /// it so a stale loop from a previous session stops itself.
+    focus_seq: u64,
     /// Cached film-grain SVG document, keyed by `grain_size`. Rebuilt only
     /// when the window is resized — see `components::grain_document` for why
     /// rebuilding it every frame is wasteful during 60 fps animations.
@@ -92,6 +146,8 @@ impl Nimbus {
             sidebar,
             list,
             undo: None,
+            focus: None,
+            focus_seq: 0,
             grain_document: std::sync::Arc::from(""),
             grain_size: (0, 0),
         }
@@ -131,7 +187,11 @@ impl Nimbus {
     }
 
     fn on_clear(&mut self, _: &ClearInput, window: &mut Window, cx: &mut Context<Self>) {
-        if self.sidebar.read(cx).is_search_focused(window, cx) {
+        // Esc leaves focus mode first; the composer/search are not even
+        // visible while focusing.
+        if self.focus.is_some() {
+            self.stop_focus(cx);
+        } else if self.sidebar.read(cx).is_search_focused(window, cx) {
             let sidebar = self.sidebar.clone();
             sidebar.update(cx, |sidebar, cx| sidebar.clear_search(window, cx));
             self.query.clear();
@@ -250,6 +310,107 @@ impl Nimbus {
         if let Some(task) = self.undo.take() {
             self.store.restore(task);
             self.persist(cx);
+        }
+    }
+
+    // -- focus mode --------------------------------------------------------
+
+    /// Starts a focus session on an open task and spawns its tick loop.
+    /// The loop wakes every 100 ms — but only while a session is running,
+    /// so the idle-CPU rule in `docs/PERFORMANCE.md` is untouched the rest
+    /// of the time. It stops itself when the session ends, is replaced, or
+    /// finishes (the finished state needs no further ticks).
+    pub(crate) fn start_focus(&mut self, id: TaskId, cx: &mut Context<Self>) {
+        let Some(task) = self.store.task(id) else {
+            return;
+        };
+        if task.done {
+            return;
+        }
+        let title = task.title.clone();
+
+        self.focus_seq += 1;
+        let seq = self.focus_seq;
+        self.focus = Some(FocusSession {
+            id: seq,
+            task_id: id,
+            title,
+            started_at: Instant::now(),
+            elapsed_before_pause: Duration::ZERO,
+            paused: false,
+            finished: false,
+        });
+        cx.notify();
+
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(Duration::from_millis(100))
+                    .await;
+                let keep_going = this
+                    .update(cx, |nimbus, cx| {
+                        let Some(session) = nimbus.focus.as_mut() else {
+                            return false;
+                        };
+                        if session.id != seq {
+                            return false;
+                        }
+                        if !session.paused
+                            && !session.finished
+                            && session.elapsed(Instant::now()) >= FOCUS_DURATION
+                        {
+                            session.finished = true;
+                        }
+                        cx.notify();
+                        !session.finished
+                    })
+                    .unwrap_or(false);
+                if !keep_going {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
+    pub(crate) fn toggle_focus_pause(&mut self, cx: &mut Context<Self>) {
+        let Some(session) = self.focus.as_mut() else {
+            return;
+        };
+        if session.finished {
+            return;
+        }
+        if session.paused {
+            session.started_at = Instant::now();
+            session.paused = false;
+        } else {
+            session.elapsed_before_pause = session.elapsed(Instant::now());
+            session.paused = true;
+        }
+        cx.notify();
+    }
+
+    /// Ends the session without touching the task. The tick loop notices
+    /// the missing session on its next wake (≤100 ms) and exits.
+    pub(crate) fn stop_focus(&mut self, cx: &mut Context<Self>) {
+        if self.focus.take().is_some() {
+            cx.notify();
+        }
+    }
+
+    /// Marks the focused task done and leaves focus mode. Goes through
+    /// `toggle`, so a recurring task also spawns its next occurrence.
+    pub(crate) fn complete_focused(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(session) = self.focus.take() {
+            self.toggle(session.task_id, window, cx);
+        }
+    }
+
+    /// Restarts the clock on the same task (the "Again" button).
+    pub(crate) fn restart_focus(&mut self, cx: &mut Context<Self>) {
+        if let Some(session) = &self.focus {
+            let id = session.task_id;
+            self.start_focus(id, cx);
         }
     }
 

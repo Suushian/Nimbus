@@ -12,28 +12,38 @@
 //! through its entity handle. The header, composer and status bar stay in
 //! the root view with the rest of the state.
 
+use std::time::Instant;
+
 use gpui::{
     Animation, AnimationExt as _, AnimationPhase, ClickEvent, Context, Entity, Render,
     SpringAnimation, Window, div, ease_out_quint, prelude::*, px,
 };
 
 use crate::{
-    components::{checkbox, due_badge, empty_state, glass_pane, keycap, priority_dot, progress_ring},
+    components::{
+        checkbox, due_badge, empty_state, glass_pane, keycap, priority_dot, progress_ring,
+        timer_ring,
+    },
     icons,
     model::{self, Project, Scope, Task, TaskId, View},
     theme::{self, Theme},
-    ui::Nimbus,
+    ui::{FOCUS_DURATION, Nimbus},
 };
 
 /// Compose the whole main pane. The list itself is a child view (`list`)
-/// owned by the root; everything around it stays root-rendered.
+/// owned by the root; everything around it stays root-rendered. While a
+/// focus session runs, the pane is replaced by the focus timer instead.
 pub(crate) fn render(
     nimbus: &Nimbus,
     list: &Entity<ListView>,
     window: &mut Window,
     cx: &mut Context<Nimbus>,
-) -> impl IntoElement {
+) -> gpui::AnyElement {
     let theme = nimbus.theme;
+
+    if nimbus.focus.is_some() {
+        return focus_view(nimbus, cx);
+    }
 
     div()
         .flex()
@@ -54,6 +64,147 @@ pub(crate) fn render(
                 .child(list.clone()),
         )
         .child(status_bar(nimbus, cx))
+        .into_any_element()
+}
+
+// -- focus mode -----------------------------------------------------------
+
+/// The main pane while a focus session runs: a large timer ring, the task,
+/// and the session controls. Rebuilt on every 100 ms tick from the timer
+/// loop in `Nimbus::start_focus` — cheap, because the sidebar and title bar
+/// are separate views and are not re-rendered.
+fn focus_view(nimbus: &Nimbus, cx: &mut Context<Nimbus>) -> gpui::AnyElement {
+    let theme = nimbus.theme;
+    let session = nimbus.focus.as_ref().expect("render checks focus first");
+    let now = Instant::now();
+    let remaining = session.remaining(now);
+    let clock = {
+        let secs = remaining.as_secs();
+        format!("{:02}:{:02}", secs / 60, secs % 60)
+    };
+    let finished = session.is_finished();
+    let status = if finished {
+        "Session complete"
+    } else if session.is_paused() {
+        "Paused"
+    } else {
+        "Focusing"
+    };
+
+    div()
+        .flex()
+        .flex_1()
+        .min_w_0()
+        .h_full()
+        .bg(theme.canvas)
+        .items_center()
+        .justify_center()
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .items_center()
+                .gap_4()
+                .child(timer_ring(session.fraction(now), 210.0, clock, theme))
+                .child(
+                    div()
+                        .text_xl()
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .text_color(theme.text)
+                        .child(session.title.clone()),
+                )
+                .child(
+                    div()
+                        .text_sm()
+                        .text_color(theme.text_muted)
+                        .child(format!(
+                            "{status} · {} min session",
+                            FOCUS_DURATION.as_secs() / 60
+                        )),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .mt_2()
+                        .when(!finished, |el| {
+                            let (icon, label) = if session.is_paused() {
+                                (icons::play(theme.text, 13.0), "Resume")
+                            } else {
+                                (icons::pause(theme.text, 13.0), "Pause")
+                            };
+                            el.child(focus_button(
+                                "focus-pause",
+                                icon,
+                                label,
+                                theme,
+                                cx,
+                                |this, _, cx| this.toggle_focus_pause(cx),
+                            ))
+                        })
+                        .when(finished, |el| {
+                            el.child(focus_button(
+                                "focus-again",
+                                icons::play(theme.text, 13.0),
+                                "Again",
+                                theme,
+                                cx,
+                                |this, _, cx| this.restart_focus(cx),
+                            ))
+                        })
+                        .child(focus_button(
+                            "focus-complete",
+                            icons::check(theme.text, 13.0),
+                            "Complete task",
+                            theme,
+                            cx,
+                            |this, window, cx| this.complete_focused(window, cx),
+                        ))
+                        .child(focus_button(
+                            "focus-stop",
+                            icons::close(theme.text_muted, 12.0),
+                            "Stop",
+                            theme,
+                            cx,
+                            |this, _, cx| this.stop_focus(cx),
+                        )),
+                ),
+        )
+        .into_any_element()
+}
+
+/// A pill-shaped control in the focus view.
+fn focus_button(
+    id: &'static str,
+    icon: gpui::Svg,
+    label: &'static str,
+    theme: Theme,
+    cx: &mut Context<Nimbus>,
+    on_click: impl Fn(&mut Nimbus, &mut Window, &mut Context<Nimbus>) + 'static,
+) -> impl IntoElement {
+    div()
+        .id(id)
+        .flex()
+        .items_center()
+        .gap_1p5()
+        .px_3()
+        .h(px(30.0))
+        .rounded_md()
+        .cursor_pointer()
+        .bg(theme.panel)
+        .border_1()
+        .border_color(theme.border)
+        .text_sm()
+        .text_color(theme.text)
+        .hover(|style| style.bg(theme.panel_hi))
+        .on_click(cx.listener(
+            move |this, _: &ClickEvent, window: &mut Window, cx: &mut Context<Nimbus>| {
+                on_click(this, window, cx);
+            },
+        ))
+        .child(icon)
+        .child(label)
 }
 
 // -- header ---------------------------------------------------------------
@@ -388,6 +539,9 @@ fn row(view: &ListView, snapshot: &ListSnapshot, task: &Task, cx: &mut Context<L
                         theme,
                     ))
                 })
+                .when(!task.done, |el| {
+                    el.child(row_focus_button(id, hovered, theme, cx))
+                })
                 .child(repeat_button(id, task.recurrence, hovered, theme, cx))
                 .child(priority_button(id, task.priority, theme, cx))
                 .child(delete_button(id, hovered, theme, cx))
@@ -421,6 +575,35 @@ fn priority_button(
             parent.update(cx, |nimbus, cx| nimbus.cycle_priority(id, window, cx));
         }))
         .child(priority_dot(priority, theme))
+}
+
+/// Starts a focus session on this task. Only rendered for open tasks;
+/// faded out until the row is hovered, with the same invisible-click guard
+/// as the delete button.
+fn row_focus_button(
+    id: TaskId,
+    hovered: bool,
+    theme: Theme,
+    cx: &mut Context<ListView>,
+) -> impl IntoElement {
+    div()
+        .id(("focus", id))
+        .flex()
+        .items_center()
+        .justify_center()
+        .size(px(26.0))
+        .rounded_md()
+        .cursor_pointer()
+        .opacity(if hovered { 1.0 } else { 0.0 })
+        .hover(|style| style.bg(theme.raised))
+        .on_click(cx.listener(move |this, _: &ClickEvent, _: &mut Window, cx: &mut Context<ListView>| {
+            cx.stop_propagation();
+            if this.hover == Some(id) {
+                let parent = this.parent.clone();
+                parent.update(cx, |nimbus, cx| nimbus.start_focus(id, cx));
+            }
+        }))
+        .child(icons::crosshair(theme.text_muted, 13.0))
 }
 
 /// Cycles the repetition rule (off → Daily → Weekly → Monthly). Faded out
