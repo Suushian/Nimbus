@@ -175,7 +175,13 @@ pub fn checkbox(id: u64, done: bool, theme: Theme) -> impl IntoElement {
             SpringAnimation::new(theme::SPRING_SNAPPY).with_epsilon(theme::SPRING_EPSILON).to(AnimationPhase(if done { 1.0 } else { 0.0 })),
             move |el, phase| {
                 let value = phase.0.clamp(0.0, 1.0);
+                // Centring is load-bearing: without it the tick is laid
+                // out at the circle's top-left and its left arm spills
+                // outside the disc, reading as clipped against the row.
                 el.size_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
                     .rounded_full()
                     .border_1()
                     .border_color(
