@@ -312,6 +312,34 @@ editor) since selecting is harmless there. Enter/Esc routing in the root
 view keys off `editor_is_focused`, so a stale unfocused editor never
 hijacks the composer or focus-mode shortcuts.
 
+### Settings and themes
+
+Preferences live in `model::Settings` inside the same JSON file as the
+tasks (serde-defaulted, so older files load with the historical defaults:
+dark theme, sky accent, 25-minute sessions, grain on).
+`theme::Theme::new(mode, accent)` builds the palette. The dark theme is
+the original translucent-over-Mica stack; the light theme uses near-opaque
+light surfaces whose text colours were audited to ≥4.5:1 against every
+surface they render on. Accent presets carry two colours — a bright
+`base` for fills in both themes, and a 700-level `shade` used as
+`accent_text` for text and small icons in the light theme (the bright
+base measures only ~2:1 on white). Text fields keep their colours in
+state, so a theme change is pushed into live fields with
+`TextField::set_colors` (composer, search, open rename editors).
+
+The panel (`src/settings.rs`; gear button in the status bar or Ctrl+,)
+renders as a root-view overlay while `settings_open`: a backdrop fade plus
+a card rise/fade on `SPRING_SMOOTH` springs, reversed by a
+generation-guarded timer in `Nimbus::close_settings` so the close motion
+always plays before unmount. The controls are spring-built to match —
+segmented controls slide an accent pill (its `left` is driven by the
+spring phase), switches spring their knob and track colour, accent
+swatches pop a ring and check in. Autostart writes the HKCU `Run` key via
+`reg.exe` (no registry crate); the preference is only persisted when the
+write succeeds. The focus-session length is snapshotted into
+`FocusSession` at start, so changing it mid-session applies to the next
+session.
+
 ---
 
 ## Filtering pipeline

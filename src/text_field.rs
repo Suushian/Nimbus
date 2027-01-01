@@ -118,6 +118,23 @@ impl TextField {
         self
     }
 
+    /// Re-colours the field at runtime (theme changes). Paint reads these
+    /// fields every frame, so a notify is all it takes.
+    pub fn set_colors(
+        &mut self,
+        text_color: gpui::Hsla,
+        placeholder_color: gpui::Hsla,
+        caret_color: gpui::Hsla,
+        selection_color: gpui::Hsla,
+        cx: &mut Context<Self>,
+    ) {
+        self.text_color = text_color;
+        self.placeholder_color = placeholder_color;
+        self.caret_color = caret_color;
+        self.selection_color = selection_color;
+        cx.notify();
+    }
+
     pub fn content(&self) -> &SharedString {
         &self.content
     }

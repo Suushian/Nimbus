@@ -22,10 +22,10 @@ use crate::{
     components::{glass_pane, grain_document, grain_overlay, sheen_pane},
     content,
     icons,
-    model::{ProjectId, Scope, Sort, Store, Task, TaskId, View},
+    model::{DateFormat, ProjectId, Scope, Sort, Store, Task, TaskId, View},
     sidebar,
     text_field::TextField,
-    theme::{self, Theme},
+    theme::{self, AccentPreset, Theme, ThemeMode},
 };
 
 use self::actions::*;
@@ -46,11 +46,9 @@ pub(crate) mod actions {
         Undo,
         NewProject,
         CycleSort,
+        ToggleSettings,
     ]);
 }
-
-/// Length of one focus (Pomodoro) session.
-pub(crate) const FOCUS_DURATION: Duration = Duration::from_secs(25 * 60);
 
 /// A running focus session on one task. Elapsed time is tracked as
 /// `elapsed_before_pause` plus the current running stretch, so pausing is
@@ -62,6 +60,9 @@ pub(crate) struct FocusSession {
     /// Title snapshot taken at start; the task itself may be edited or
     /// deleted while focusing, and the view must not break.
     pub(crate) title: String,
+    /// Session length, snapshotted from the settings at start so changing
+    /// the preference mid-session cannot stretch or shrink a running timer.
+    pub(crate) duration: Duration,
     started_at: Instant,
     elapsed_before_pause: Duration,
     paused: bool,
@@ -79,11 +80,11 @@ impl FocusSession {
     }
 
     pub(crate) fn remaining(&self, now: Instant) -> Duration {
-        FOCUS_DURATION.saturating_sub(self.elapsed(now))
+        self.duration.saturating_sub(self.elapsed(now))
     }
 
     pub(crate) fn fraction(&self, now: Instant) -> f32 {
-        (self.elapsed(now).as_secs_f32() / FOCUS_DURATION.as_secs_f32()).clamp(0.0, 1.0)
+        (self.elapsed(now).as_secs_f32() / self.duration.as_secs_f32()).clamp(0.0, 1.0)
     }
 
     pub(crate) fn is_paused(&self) -> bool {
@@ -125,11 +126,59 @@ pub struct Nimbus {
     /// rebuilding it every frame is wasteful during 60 fps animations.
     pub(crate) grain_document: std::sync::Arc<str>,
     pub(crate) grain_size: (u32, u32),
+    /// Whether the settings panel is mounted (including while its close
+    /// spring plays out).
+    pub(crate) settings_open: bool,
+    /// True while the panel's close spring is running; a timer unmounts
+    /// the panel when it settles (see `close_settings`).
+    pub(crate) settings_closing: bool,
+    /// Generation counter for the close timer, so reopening mid-close
+    /// cancels the pending unmount.
+    pub(crate) settings_seq: u64,
+}
+
+/// Points the HKCU `Run` key at this executable (or removes the value), so
+/// Windows launches Nimbus at sign-in. Shells out to `reg.exe` rather than
+/// pulling in a registry crate for a single value. Returns whether the
+/// registry now matches the request.
+fn set_autostart(enabled: bool) -> bool {
+    #[cfg(windows)]
+    {
+        use std::process::Command;
+        let exe = std::env::current_exe()
+            .map(|path| path.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        if exe.is_empty() {
+            return false;
+        }
+        const KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
+        let result = if enabled {
+            Command::new("reg")
+                .args(["add", KEY, "/v", "Nimbus", "/t", "REG_SZ", "/d", &format!("\"{exe}\""), "/f"])
+                .status()
+        } else {
+            Command::new("reg")
+                .args(["delete", KEY, "/v", "Nimbus", "/f"])
+                .status()
+        };
+        matches!(result, Ok(status) if status.success())
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = enabled;
+        false
+    }
 }
 
 impl Nimbus {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let store = Store::load();
+        let theme = Theme::new(store.settings().theme_mode, store.settings().accent);
         let input = cx.new(TextField::new);
+        input.update(cx, |input, cx| {
+            let (text, placeholder, caret, selection) = theme.text_field_colors();
+            input.set_colors(text, placeholder, caret, selection, cx);
+        });
         window.focus(&input.focus_handle(cx), cx);
 
         // Child views get a handle to this entity for reading shared state
@@ -139,14 +188,16 @@ impl Nimbus {
         let parent = cx.entity();
         let sidebar = cx.new(|cx| sidebar::SidebarView::new(parent.clone(), cx));
         let list = cx.new(|cx| content::ListView::new(parent, cx));
+        sidebar.update(cx, |sidebar, cx| sidebar.apply_theme(theme, cx));
+        list.update(cx, |list, cx| list.apply_theme(theme, cx));
 
         Self {
-            store: Store::load(),
+            store,
             scope: Scope::View(View::Today),
             sort: Sort::Manual,
             query: String::new(),
             sidebar_open: true,
-            theme: Theme::dark(),
+            theme,
             input,
             sidebar,
             list,
@@ -156,6 +207,9 @@ impl Nimbus {
             window_hover: None,
             grain_document: std::sync::Arc::from(""),
             grain_size: (0, 0),
+            settings_open: false,
+            settings_closing: false,
+            settings_seq: 0,
         }
     }
 
@@ -206,7 +260,12 @@ impl Nimbus {
     }
 
     fn on_clear(&mut self, _: &ClearInput, window: &mut Window, cx: &mut Context<Self>) {
-        // Esc cancels a focused inline rename first — it is the most
+        // Esc closes the settings panel first — it is the topmost layer.
+        if self.settings_open {
+            self.close_settings(cx);
+            return;
+        }
+        // Esc cancels a focused inline rename next — it is the most
         // local edit in progress.
         if self.list.read(cx).editor_is_focused(window, cx) {
             let list = self.list.clone();
@@ -260,6 +319,14 @@ impl Nimbus {
         cx.notify();
     }
 
+    fn on_toggle_settings(&mut self, _: &ToggleSettings, _: &mut Window, cx: &mut Context<Self>) {
+        if self.settings_open && !self.settings_closing {
+            self.close_settings(cx);
+        } else {
+            self.open_settings(cx);
+        }
+    }
+
     fn on_new_project(&mut self, _: &NewProject, _: &mut Window, cx: &mut Context<Self>) {
         self.create_project(cx);
     }
@@ -272,6 +339,123 @@ impl Nimbus {
         let id = self.store.add_project(&name);
         self.scope = Scope::Project(id);
         self.persist(cx);
+    }
+
+    // -- settings ----------------------------------------------------------
+
+    /// Rebuilds the theme from the persisted settings and pushes the new
+    /// text-field colours into every field that outlives a theme change
+    /// (composer, search, any open rename editor).
+    fn apply_theme(&mut self, cx: &mut Context<Self>) {
+        let settings = self.store.settings();
+        self.theme = Theme::new(settings.theme_mode, settings.accent);
+        let (text, placeholder, caret, selection) = self.theme.text_field_colors();
+        self.input.update(cx, |input, cx| {
+            input.set_colors(text, placeholder, caret, selection, cx)
+        });
+        let theme = self.theme;
+        self.sidebar
+            .update(cx, |sidebar, cx| sidebar.apply_theme(theme, cx));
+        self.list.update(cx, |list, cx| list.apply_theme(theme, cx));
+    }
+
+    pub(crate) fn set_theme_mode(&mut self, mode: ThemeMode, cx: &mut Context<Self>) {
+        let mut settings = self.store.settings();
+        if settings.theme_mode == mode {
+            return;
+        }
+        settings.theme_mode = mode;
+        self.store.set_settings(settings);
+        self.apply_theme(cx);
+        self.persist(cx);
+    }
+
+    pub(crate) fn set_accent(&mut self, accent: AccentPreset, cx: &mut Context<Self>) {
+        let mut settings = self.store.settings();
+        if settings.accent == accent {
+            return;
+        }
+        settings.accent = accent;
+        self.store.set_settings(settings);
+        self.apply_theme(cx);
+        self.persist(cx);
+    }
+
+    pub(crate) fn set_focus_minutes(&mut self, minutes: u32, cx: &mut Context<Self>) {
+        let mut settings = self.store.settings();
+        if settings.focus_minutes == minutes {
+            return;
+        }
+        settings.focus_minutes = minutes;
+        self.store.set_settings(settings);
+        self.persist(cx);
+    }
+
+    pub(crate) fn set_grain(&mut self, on: bool, cx: &mut Context<Self>) {
+        let mut settings = self.store.settings();
+        if settings.grain == on {
+            return;
+        }
+        settings.grain = on;
+        self.store.set_settings(settings);
+        self.persist(cx);
+    }
+
+    pub(crate) fn set_default_calendar(&mut self, format: DateFormat, cx: &mut Context<Self>) {
+        if self.store.date_format() == format {
+            return;
+        }
+        self.store.set_date_format(format);
+        self.persist(cx);
+    }
+
+    /// Flips the Windows autostart entry. The registry write goes first;
+    /// the persisted preference only changes if it succeeds, so the
+    /// settings switch never claims a state Windows does not have.
+    pub(crate) fn toggle_autostart(&mut self, cx: &mut Context<Self>) {
+        let mut settings = self.store.settings();
+        let next = !settings.autostart;
+        if set_autostart(next) {
+            settings.autostart = next;
+            self.store.set_settings(settings);
+        }
+        self.persist(cx);
+    }
+
+    /// Opens the settings panel (springing it in). Reopening while the
+    /// close spring is still running simply reverses direction.
+    pub(crate) fn open_settings(&mut self, cx: &mut Context<Self>) {
+        self.settings_seq += 1;
+        self.settings_open = true;
+        self.settings_closing = false;
+        cx.notify();
+    }
+
+    /// Starts the panel's close spring; a timer unmounts it once the
+    /// spring has visually settled. `settings_seq` guards the timer so
+    /// reopening mid-close cancels the unmount.
+    pub(crate) fn close_settings(&mut self, cx: &mut Context<Self>) {
+        if !self.settings_open || self.settings_closing {
+            return;
+        }
+        self.settings_closing = true;
+        self.settings_seq += 1;
+        let seq = self.settings_seq;
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(360))
+                .await;
+            this.update(cx, |nimbus, cx| {
+                if nimbus.settings_seq == seq {
+                    nimbus.settings_open = false;
+                    nimbus.settings_closing = false;
+                    cx.notify();
+                }
+            })
+            .ok();
+        })
+        .detach();
     }
 
     /// Applies an inline rename coming from the task list.
@@ -384,6 +568,7 @@ impl Nimbus {
             id: seq,
             task_id: id,
             title,
+            duration: Duration::from_secs(self.store.settings().focus_minutes as u64 * 60),
             started_at: Instant::now(),
             elapsed_before_pause: Duration::ZERO,
             paused: false,
@@ -406,7 +591,7 @@ impl Nimbus {
                         }
                         if !session.paused
                             && !session.finished
-                            && session.elapsed(Instant::now()) >= FOCUS_DURATION
+                            && session.elapsed(Instant::now()) >= session.duration
                         {
                             session.finished = true;
                         }
@@ -660,6 +845,7 @@ impl Render for Nimbus {
             .on_action(cx.listener(Self::on_view_today))
             .on_action(cx.listener(Self::on_view_upcoming))
             .on_action(cx.listener(Self::on_view_done))
+            .on_action(cx.listener(Self::on_toggle_settings))
             .child(self.render_titlebar(cx))
             .child(
                 div()
@@ -669,8 +855,15 @@ impl Render for Nimbus {
                     .child(self.sidebar.clone())
                     .child(content::render(self, &self.list, window, cx)),
             )
+            // The settings panel floats above the interface (but below the
+            // grain, so the whole window keeps one film finish).
+            .when(self.settings_open, |el| {
+                el.child(crate::settings::settings_panel(self, cx))
+            })
             // Last child, so it paints over the whole interface. It carries no
             // listeners, so it creates no hitbox and cannot intercept a click.
-            .child(grain_overlay(viewport, self.grain_document.clone()))
+            .when(self.store.settings().grain, |el| {
+                el.child(grain_overlay(viewport, self.grain_document.clone()))
+            })
     }
 }

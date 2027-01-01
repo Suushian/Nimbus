@@ -10,6 +10,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
+use crate::theme::{AccentPreset, ThemeMode};
+
 /// Identifier for a task.
 pub type TaskId = u64;
 /// Identifier for a project.
@@ -364,6 +366,35 @@ impl Sort {
 }
 
 #[derive(Serialize, Deserialize)]
+/// User preferences, persisted inside the same JSON file as the tasks.
+/// Every field defaults (via `Default` + `#[serde(default)]`) so files
+/// written before the settings panel existed load with the historical
+/// behaviour: dark theme, sky accent, 25-minute focus sessions, grain on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    pub theme_mode: ThemeMode,
+    pub accent: AccentPreset,
+    /// Length of a focus session in minutes (15, 25 or 50 in the UI).
+    pub focus_minutes: u32,
+    /// Film-grain overlay across the window.
+    pub grain: bool,
+    /// Launch at Windows sign-in (the HKCU `Run` registry key).
+    pub autostart: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            theme_mode: ThemeMode::Dark,
+            accent: AccentPreset::Sky,
+            focus_minutes: 25,
+            grain: true,
+            autostart: false,
+        }
+    }
+}
+
 struct StoreFile {
     version: u32,
     tasks: Vec<Task>,
@@ -374,6 +405,9 @@ struct StoreFile {
     /// before the setting existed loadable (they get the Jalali default).
     #[serde(default)]
     date_format: DateFormat,
+    /// User preferences; defaulted for files predating the settings panel.
+    #[serde(default)]
+    settings: Settings,
 }
 
 /// In-memory task list with JSON persistence.
@@ -383,6 +417,7 @@ pub struct Store {
     next_task_id: TaskId,
     next_project_id: ProjectId,
     date_format: DateFormat,
+    settings: Settings,
     path: PathBuf,
 }
 
@@ -403,6 +438,7 @@ impl Store {
                 next_task_id: file.next_task_id,
                 next_project_id: file.next_project_id,
                 date_format: file.date_format,
+                settings: file.settings,
                 path,
             },
             None => {
@@ -412,6 +448,7 @@ impl Store {
                     next_task_id: 1,
                     next_project_id: 1,
                     date_format: DateFormat::default(),
+                    settings: Settings::default(),
                     path,
                 };
                 store.seed();
@@ -470,6 +507,7 @@ impl Store {
             next_task_id: self.next_task_id,
             next_project_id: self.next_project_id,
             date_format: self.date_format,
+            settings: self.settings,
         };
         let Ok(json) = serde_json::to_string_pretty(&file) else {
             return;
@@ -484,6 +522,14 @@ impl Store {
 
     /// The calendar dates are displayed in (display-only; storage is
     /// always Gregorian epoch days).
+    pub fn settings(&self) -> Settings {
+        self.settings
+    }
+
+    pub fn set_settings(&mut self, settings: Settings) {
+        self.settings = settings;
+    }
+
     pub fn date_format(&self) -> DateFormat {
         self.date_format
     }
@@ -915,8 +961,19 @@ mod tests {
             next_task_id,
             next_project_id: 1,
             date_format: DateFormat::default(),
+            settings: Settings::default(),
             path: PathBuf::new(),
         }
+    }
+
+    #[test]
+    fn settings_default_when_missing_from_file() {
+        // A file written before the settings panel existed must load with
+        // the historical defaults, not fail to parse.
+        let raw = r#"{"version":2,"tasks":[],"projects":[],"next_task_id":1,"next_project_id":1}"#;
+        let file: StoreFile = serde_json::from_str(raw).expect("pre-settings file parses");
+        assert_eq!(file.settings, Settings::default());
+        assert_eq!(file.settings.focus_minutes, 25);
     }
 
     #[test]

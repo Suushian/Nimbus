@@ -132,7 +132,7 @@ fn ring(
                                     }
                                 }
                                 if let Ok(path) = arc.build() {
-                                    window.paint_path(path, theme.accent);
+                                    window.paint_path(path, theme.accent_text);
                                 }
                             }
                         },
@@ -201,7 +201,7 @@ pub fn priority_dot(priority: Priority, theme: Theme) -> impl IntoElement {
         // The hollow "no priority" ring is an affordance (click to cycle),
         // so it uses the muted tone at full strength rather than faint.
         Priority::None => (theme.text_muted, false),
-        Priority::Low => (theme.accent, true),
+        Priority::Low => (theme.accent_text, true),
         Priority::Medium => (theme.warning, true),
         Priority::High => (theme.danger, true),
     };
@@ -236,7 +236,7 @@ pub fn due_badge(
 ) -> impl IntoElement {
     let color = match due.urgency() {
         Urgency::Overdue => theme.danger,
-        Urgency::Today => theme.accent,
+        Urgency::Today => theme.accent_text,
         Urgency::Soon => theme.warning,
         Urgency::Later => theme.text_faint,
     };
@@ -276,7 +276,7 @@ pub fn count_pill(count: usize, active: bool, theme: Theme) -> impl IntoElement 
         .rounded_full()
         .when_else(
             active,
-            |el| el.bg(theme.accent_soft).text_color(theme.accent),
+            |el| el.bg(theme.accent_soft).text_color(theme.accent_text),
             |el| el.text_color(theme.text_faint),
         )
         .text_xs()

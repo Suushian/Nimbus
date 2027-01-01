@@ -317,3 +317,16 @@ pub fn minimize(color: impl Into<Hsla>, size: f32) -> Svg {
 pub fn maximize(color: impl Into<Hsla>, size: f32) -> Svg {
     icon(r#"<rect x="5" y="5" width="14" height="14" rx="2"/>"#, color, size)
 }
+
+/// Sliders — settings / preferences. Three tracks with a knob each; the
+/// lines break around the knobs the way Lucide's sliders icon draws them.
+pub fn sliders(color: impl Into<Hsla>, size: f32) -> Svg {
+    icon(
+        concat!(
+            r#"<path d="M3 6h9.5M17.5 6H21M3 12h2.5M10.5 12H21M3 18h6.5M14.5 18H21"/>"#,
+            r#"<circle cx="15" cy="6" r="2.5"/><circle cx="8" cy="12" r="2.5"/><circle cx="12" cy="18" r="2.5"/>"#,
+        ),
+        color,
+        size,
+    )
+}

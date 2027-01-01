@@ -28,7 +28,7 @@ use crate::{
     model::{self, Project, Scope, Task, TaskId, View},
     text_field::TextField,
     theme::{self, Theme},
-    ui::{FOCUS_DURATION, Nimbus},
+    ui::Nimbus,
 };
 
 /// Compose the whole main pane. The list itself is a child view (`list`)
@@ -120,7 +120,7 @@ fn focus_view(nimbus: &Nimbus, cx: &mut Context<Nimbus>) -> gpui::AnyElement {
                         .text_color(theme.text_muted)
                         .child(format!(
                             "{status} · {} min session",
-                            FOCUS_DURATION.as_secs() / 60
+                            nimbus.store.settings().focus_minutes
                         )),
                 )
                 .child(
@@ -298,8 +298,8 @@ fn composer(nimbus: &Nimbus, window: &mut Window, cx: &mut Context<Nimbus>) -> i
                     .rounded_full()
                     .bg(theme.accent_faint)
                     .text_xs()
-                    .text_color(theme.accent)
-                    .child(icons::clock(theme.accent, 11.0))
+                    .text_color(theme.accent_text)
+                    .child(icons::clock(theme.accent_text, 11.0))
                     .child(due.label_fmt(nimbus.store.date_format())),
             )
         })
@@ -310,7 +310,7 @@ fn composer(nimbus: &Nimbus, window: &mut Window, cx: &mut Context<Nimbus>) -> i
                 .to(AnimationPhase(if focused { 1.0 } else { 0.0 })),
             move |el, phase| {
                 el.border_color(
-                    phase.interpolate_between_clamped(0.0..=1.0, theme.border, theme.accent),
+                    phase.interpolate_between_clamped(0.0..=1.0, theme.border, theme.accent_text),
                 )
             },
         )
@@ -451,11 +451,12 @@ impl ListView {
             .task(id)
             .map(|task| task.title.clone())
             .unwrap_or_default();
+        let (text_color, _placeholder, caret, selection) = theme.text_field_colors();
         let field = cx.new(|cx| {
             TextField::new(cx)
                 .with_placeholder("")
                 .with_font(px(14.0), px(20.0))
-                .with_colors(theme.text, theme.accent, theme.accent.opacity(0.35))
+                .with_colors(text_color, caret, selection)
         });
         field.update(cx, |field, cx| field.set_text(&title, window, cx));
         window.focus(&field.focus_handle(cx), cx);
@@ -486,6 +487,19 @@ impl ListView {
             self.editor = None;
             cx.notify();
         }
+    }
+
+    /// Pushes the current theme's text-field colours into the open rename
+    /// editor, if any. Called by the root view on startup and whenever
+    /// the theme settings change.
+    pub fn apply_theme(&mut self, theme: Theme, cx: &mut Context<Self>) {
+        let Some(editor) = &self.editor else {
+            return;
+        };
+        let (text, placeholder, caret, selection) = theme.text_field_colors();
+        editor.update(cx, |field, cx| {
+            field.set_colors(text, placeholder, caret, selection, cx)
+        });
     }
 }
 
@@ -762,7 +776,7 @@ fn repeat_button(
     cx: &mut Context<ListView>,
 ) -> impl IntoElement {
     let active = recurrence.is_some();
-    let color = if active { theme.accent } else { theme.text_muted };
+    let color = if active { theme.accent_text } else { theme.text_muted };
 
     div()
         .id(("repeat", id))
@@ -920,12 +934,12 @@ fn status_bar(nimbus: &Nimbus, cx: &mut Context<Nimbus>) -> impl IntoElement {
                             .rounded_sm()
                             .cursor_pointer()
                             .text_xs()
-                            .text_color(theme.accent)
+                            .text_color(theme.accent_text)
                             .hover(|style| style.bg(theme.accent_faint))
                             .on_click(cx.listener(|this, _: &ClickEvent, window: &mut Window, cx: &mut Context<Nimbus>| {
                                 this.undo_last(window, cx);
                             }))
-                            .child(icons::undo(theme.accent, 11.0))
+                            .child(icons::undo(theme.accent_text, 11.0))
                             .child("Undo"),
                     )
                 }),
@@ -935,6 +949,22 @@ fn status_bar(nimbus: &Nimbus, cx: &mut Context<Nimbus>) -> impl IntoElement {
                 .flex()
                 .items_center()
                 .gap_3()
+                .child(
+                    div()
+                        .id("settings")
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .w(px(26.0))
+                        .h(px(20.0))
+                        .rounded_sm()
+                        .cursor_pointer()
+                        .hover(|style| style.bg(theme.raised))
+                        .on_click(cx.listener(|this, _: &ClickEvent, _: &mut Window, cx: &mut Context<Nimbus>| {
+                            this.open_settings(cx);
+                        }))
+                        .child(icons::sliders(theme.text_muted, 13.0)),
+                )
                 .child(
                     div()
                         .id("date-format")

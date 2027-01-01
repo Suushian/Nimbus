@@ -169,11 +169,12 @@ impl SidebarView {
             .project(id)
             .map(|project| project.name.clone())
             .unwrap_or_default();
+        let (text_color, _placeholder, caret, selection) = theme.text_field_colors();
         let field = cx.new(|cx| {
             TextField::new(cx)
                 .with_placeholder("")
                 .with_font(px(14.0), px(20.0))
-                .with_colors(theme.text, theme.accent, theme.accent.opacity(0.35))
+                .with_colors(text_color, caret, selection)
         });
         field.update(cx, |field, cx| field.set_text(&name, window, cx));
         window.focus(&field.focus_handle(cx), cx);
@@ -203,6 +204,21 @@ impl SidebarView {
         if self.editing_project.take().is_some() {
             self.editor = None;
             cx.notify();
+        }
+    }
+
+    /// Pushes the current theme's text-field colours into the search box
+    /// (and an open rename editor, if any). Called by the root view on
+    /// startup and whenever the theme settings change.
+    pub fn apply_theme(&mut self, theme: Theme, cx: &mut Context<Self>) {
+        let (text, placeholder, caret, selection) = theme.text_field_colors();
+        self.search.update(cx, |field, cx| {
+            field.set_colors(text, placeholder, caret, selection, cx)
+        });
+        if let Some(editor) = &self.editor {
+            editor.update(cx, |field, cx| {
+                field.set_colors(text, placeholder, caret, selection, cx)
+            });
         }
     }
 }
@@ -277,7 +293,7 @@ fn render_ribbon(view: &SidebarView, snapshot: &SidebarSnapshot, cx: &mut Contex
                 if snapshot.sidebar_open {
                     theme.text_muted
                 } else {
-                    theme.accent
+                    theme.accent_text
                 },
                 20.0,
             ),
@@ -349,7 +365,7 @@ fn ribbon_indicator(snapshot: &SidebarSnapshot) -> impl IntoElement {
 fn view_button(_view_self: &SidebarView, snapshot: &SidebarSnapshot, view: View, cx: &mut Context<SidebarView>) -> impl IntoElement {
     let theme = snapshot.theme;
     let active = snapshot.scope == Scope::View(view);
-    let color = if active { theme.accent } else { theme.text_muted };
+    let color = if active { theme.accent_text } else { theme.text_muted };
 
     div()
         .id(("view", view.index() as usize))
@@ -375,8 +391,8 @@ fn view_button(_view_self: &SidebarView, snapshot: &SidebarSnapshot, view: View,
 fn sort_icon(sort: Sort, theme: Theme) -> gpui::Svg {
     match sort {
         Sort::Manual => icons::sort(theme.text_muted, 20.0),
-        Sort::Priority => icons::flag(theme.accent, 20.0),
-        Sort::Due => icons::clock(theme.accent, 20.0),
+        Sort::Priority => icons::flag(theme.accent_text, 20.0),
+        Sort::Due => icons::clock(theme.accent_text, 20.0),
     }
 }
 
@@ -470,7 +486,7 @@ fn search_field(
                 .to(AnimationPhase(if focused { 1.0 } else { 0.0 })),
             move |el, phase| {
                 el.border_color(
-                    phase.interpolate_between_clamped(0.0..=1.0, theme.border, theme.accent),
+                    phase.interpolate_between_clamped(0.0..=1.0, theme.border, theme.accent_text),
                 )
             },
         )

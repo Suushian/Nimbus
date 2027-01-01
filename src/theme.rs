@@ -11,6 +11,7 @@
 use std::time::Duration;
 
 use gpui::{Hsla, SharedString, SpringConfig, rgb};
+use serde::{Deserialize, Serialize};
 
 /// Entrance timing for elements that mount into a new view.
 pub const DURATION_ENTER: Duration = Duration::from_millis(420);
@@ -68,6 +69,95 @@ pub const GRAIN_OPACITY: f32 = 0.08;
 /// rather than as static.
 pub const GRAIN_FREQUENCY: f32 = 0.9;
 
+/// Which appearance the window uses.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ThemeMode {
+    #[default]
+    Dark,
+    Light,
+}
+
+/// A named accent colour. The six presets span the hue wheel; `base` is the
+/// bright fill used for checkboxes, buttons and rings in both themes, while
+/// `shade` is the darker tone used for accent-coloured *text* in the light
+/// theme (see `Theme::accent_text`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum AccentPreset {
+    #[default]
+    Sky,
+    Indigo,
+    Violet,
+    Rose,
+    Amber,
+    Emerald,
+}
+
+impl AccentPreset {
+    pub const ALL: [Self; 6] = [
+        Self::Sky,
+        Self::Indigo,
+        Self::Violet,
+        Self::Rose,
+        Self::Amber,
+        Self::Emerald,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Sky => "Sky",
+            Self::Indigo => "Indigo",
+            Self::Violet => "Violet",
+            Self::Rose => "Rose",
+            Self::Amber => "Amber",
+            Self::Emerald => "Emerald",
+        }
+    }
+
+    /// The bright accent fill, used in both themes.
+    pub fn base(self) -> Hsla {
+        solid(match self {
+            Self::Sky => 0x38BDF8,
+            Self::Indigo => 0x818CF8,
+            Self::Violet => 0xA78BFA,
+            Self::Rose => 0xFB7185,
+            Self::Amber => 0xFBBF24,
+            Self::Emerald => 0x34D399,
+        })
+    }
+
+    /// A lighter tint of the accent, for hover/highlight.
+    pub fn hi(self) -> Hsla {
+        solid(match self {
+            Self::Sky => 0x7DD3FC,
+            Self::Indigo => 0xA5B4FC,
+            Self::Violet => 0xC4B5FD,
+            Self::Rose => 0xFDA4AF,
+            Self::Amber => 0xFCD34D,
+            Self::Emerald => 0x6EE7B7,
+        })
+    }
+
+    /// The light-theme text shade (700-level): ≥4.5:1 on white and on the
+    /// accent's own soft tint, where the bright base manages only ~2:1.
+    pub fn shade(self) -> Hsla {
+        solid(match self {
+            Self::Sky => 0x0369A1,
+            Self::Indigo => 0x4338CA,
+            Self::Violet => 0x6D28D9,
+            Self::Rose => 0xBE123C,
+            Self::Amber => 0xB45309,
+            Self::Emerald => 0x047857,
+        })
+    }
+
+    /// Foreground that sits on the bright base fill. Every preset is a
+    /// light, saturated colour, so near-black beats white by a wide margin
+    /// (6.6:1 to 11.7:1 across the set, versus 1.7:1 to 3.0:1 for white).
+    pub fn on_accent(self) -> Hsla {
+        solid(0x0A0C10)
+    }
+}
+
 /// The complete palette used by the interface.
 #[derive(Clone, Copy, Debug)]
 pub struct Theme {
@@ -113,6 +203,11 @@ pub struct Theme {
     pub accent_soft: Hsla,
     /// Accent at very low alpha, for icon chips.
     pub accent_faint: Hsla,
+    /// Accent shade meant for text and small icons on light surfaces. In
+    /// the dark theme this is the accent itself; in the light theme it
+    /// darkens to a 700-level shade so accent-coloured text stays ≥4.5:1
+    /// on white (the bright fill accent measures only ~2:1 there).
+    pub accent_text: Hsla,
     /// Destructive actions.
     pub danger: Hsla,
     /// Destructive tint.
@@ -133,7 +228,7 @@ pub struct Theme {
 }
 
 impl Theme {
-    /// The default (and only) appearance: a translucent neutral canvas over the
+    /// Builds the palette for a mode/accent pair. Dark is a translucent neutral canvas over the
     /// Windows 11 backdrop material, with a sky-blue accent.
     ///
     /// # Why these particular alphas
@@ -155,48 +250,100 @@ impl Theme {
     /// The fallback case (no Mica, black background) is why the alphas are not
     /// pushed to zero: on black these values still resolve to a legible
     /// hierarchy.
-    pub fn dark() -> Self {
-        Self {
-            // The canvas is nearly clear: Mica Alt already supplies a dark,
-            // blurred desktop underneath, so tinting it again only flattens
-            // the image. Depth comes from the panes that sit on top.
-            canvas: alpha(0x0B0D11, 0.14),
-            ribbon: alpha(0x080A0E, 0.30),
-            sidebar: alpha(0x101319, 0.26),
-            panel: alpha(0x161A21, 0.34),
-            panel_hi: alpha(0x1F242D, 0.46),
-            raised: alpha(0x2A313D, 0.62),
-            border: alpha(0xFFFFFF, 0.08),
-            border_strong: alpha(0xFFFFFF, 0.16),
-            glass_edge: alpha(0xFFFFFF, 0.22),
-            glass_edge_low: alpha(0xC9E4FF, 0.07),
-            sheen: alpha(0xEAF4FF, 0.05),
-            shade: alpha(0x02040A, 0.45),
-            text: solid(0xE7EAF0),
-            text_muted: solid(0x98A2B0),
-            // ≥4.5:1 against every surface this carries small text on
-            // (panel, panel_hi, sidebar, canvas — measured over a black
-            // backdrop, the worst case for these translucent fills). The
-            // previous #5D6775 measured 2.9–3.6:1, below AA for the section
-            // labels, keycaps, badges and placeholders it is used for.
-            text_faint: solid(0x75808E),
-            accent: solid(0x38BDF8),
-            accent_hi: solid(0x7DD3FC),
-            accent_soft: alpha(0x38BDF8, 0.14),
-            accent_faint: alpha(0x38BDF8, 0.07),
-            danger: solid(0xF87171),
-            danger_soft: alpha(0xF87171, 0.14),
-            danger_deep: solid(0xDC2626),
-            on_accent: solid(0x0A0C10),
-            success: solid(0x4ADE80),
-            warning: solid(0xFBBF24),
+    pub fn new(mode: ThemeMode, preset: AccentPreset) -> Self {
+        let accent = preset.base();
+        let on_accent = preset.on_accent();
+        match mode {
+            ThemeMode::Dark => Self {
+                // The canvas is nearly clear: Mica Alt already supplies a dark,
+                // blurred desktop underneath, so tinting it again only flattens
+                // the image. Depth comes from the panes that sit on top.
+                canvas: alpha(0x0B0D11, 0.14),
+                ribbon: alpha(0x080A0E, 0.30),
+                sidebar: alpha(0x101319, 0.26),
+                panel: alpha(0x161A21, 0.34),
+                panel_hi: alpha(0x1F242D, 0.46),
+                raised: alpha(0x2A313D, 0.62),
+                border: alpha(0xFFFFFF, 0.08),
+                border_strong: alpha(0xFFFFFF, 0.16),
+                glass_edge: alpha(0xFFFFFF, 0.22),
+                glass_edge_low: alpha(0xC9E4FF, 0.07),
+                sheen: alpha(0xEAF4FF, 0.05),
+                shade: alpha(0x02040A, 0.45),
+                text: solid(0xE7EAF0),
+                text_muted: solid(0x98A2B0),
+                // ≥4.5:1 against every surface this carries small text on
+                // (panel, panel_hi, sidebar, canvas — measured over a black
+                // backdrop, the worst case for these translucent fills). The
+                // previous #5D6775 measured 2.9–3.6:1, below AA for the section
+                // labels, keycaps, badges and placeholders it is used for.
+                text_faint: solid(0x75808E),
+                accent,
+                accent_hi: preset.hi(),
+                accent_soft: accent.opacity(0.14),
+                accent_faint: accent.opacity(0.07),
+                accent_text: accent,
+                danger: solid(0xF87171),
+                danger_soft: alpha(0xF87171, 0.14),
+                danger_deep: solid(0xDC2626),
+                on_accent,
+                success: solid(0x4ADE80),
+                warning: solid(0xFBBF24),
+            },
+            ThemeMode::Light => Self {
+                // Light surfaces run at much higher alphas than the dark
+                // ones: over a light Mica backdrop they stay airy, and over
+                // a dark one they still resolve to a light hierarchy instead
+                // of collapsing into the desktop. Values audited for ≥4.5:1
+                // text contrast against every surface (worst case: faint
+                // text on `raised`, 4.52:1).
+                canvas: alpha(0xEFEFEC, 0.88),
+                ribbon: alpha(0xE7E7E2, 0.88),
+                sidebar: alpha(0xFAFAF7, 0.92),
+                panel: alpha(0xFFFFFF, 0.94),
+                panel_hi: alpha(0xF0EFE9, 0.96),
+                raised: alpha(0xE6E5DE, 0.96),
+                border: alpha(0x1A1C20, 0.10),
+                border_strong: alpha(0x1A1C20, 0.18),
+                glass_edge: alpha(0xFFFFFF, 0.55),
+                glass_edge_low: alpha(0x1A1C20, 0.08),
+                sheen: alpha(0xFFFFFF, 0.28),
+                shade: alpha(0x2E3036, 0.22),
+                text: solid(0x191D23),
+                text_muted: solid(0x5A636E),
+                text_faint: solid(0x5F6873),
+                accent,
+                accent_hi: preset.hi(),
+                accent_soft: accent.opacity(0.14),
+                accent_faint: accent.opacity(0.10),
+                accent_text: preset.shade(),
+                // #C81E1E keeps danger text ≥4.5:1 both on white and on its
+                // own soft tint, where the brighter #DC2626 dips under.
+                danger: solid(0xC81E1E),
+                danger_soft: alpha(0xC81E1E, 0.10),
+                danger_deep: solid(0xDC2626),
+                on_accent,
+                success: solid(0x15803D),
+                warning: solid(0xB45309),
+            },
         }
     }
-}
+
+    /// Colours for a text field under this theme: body text, placeholder,
+    /// caret and selection wash. The caret uses `accent_text` so it stays
+    /// visible on light surfaces.
+    pub fn text_field_colors(&self) -> (Hsla, Hsla, Hsla, Hsla) {
+        (
+            self.text,
+            self.text_faint,
+            self.accent_text,
+            self.accent.opacity(0.35),
+        )
+    }
 
 impl Default for Theme {
     fn default() -> Self {
-        Self::dark()
+        Self::new(ThemeMode::Dark, AccentPreset::Sky)
     }
 }
 

@@ -9,6 +9,7 @@ mod content;
 mod icons;
 mod jalali;
 mod model;
+mod settings;
 mod sidebar;
 mod text_field;
 mod theme;
@@ -25,7 +26,8 @@ use crate::text_field::{
     Backspace, Copy, Cut, Delete, End, Home, Left, Paste, Right, SelectAll, SelectLeft, SelectRight,
 };
 use crate::ui::actions::{
-    ClearInput, CycleSort, FocusComposer, FocusSearch, NewProject, SubmitTask, ToggleSidebar,
+    ClearInput, CycleSort, FocusComposer, FocusSearch, NewProject, SubmitTask, ToggleSettings,
+    ToggleSidebar,
     Undo, ViewDone, ViewInbox, ViewToday, ViewUpcoming,
 };
 use crate::ui::Nimbus;
@@ -60,6 +62,7 @@ fn main() {
             KeyBinding::new("cmd-2", ViewToday, None),
             KeyBinding::new("cmd-3", ViewUpcoming, None),
             KeyBinding::new("cmd-4", ViewDone, None),
+            KeyBinding::new("cmd-,", ToggleSettings, None),
         ]);
 
         // Windows 11 22H2 and later get the Mica Alt material — the tabbed
