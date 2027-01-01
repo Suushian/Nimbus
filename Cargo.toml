@@ -1,0 +1,47 @@
+[package]
+name = "nimbus"
+version = "1.0.0"
+edition = "2024"
+description = "Nimbus — a minimal, modern daily task tracker built with Rust and GPUI"
+license = "MIT"
+rust-version = "1.85"
+
+[[bin]]
+name = "nimbus"
+path = "src/main.rs"
+
+# The GPUI installer (src/bin/nimbus-setup.rs): same theme/icons/text field
+# as the app, a user-chosen install folder, and an embedded gzip payload.
+[[bin]]
+name = "nimbus-setup"
+path = "src/bin/nimbus-setup.rs"
+
+[dependencies]
+# GPUI is Zed's GPU-accelerated UI framework. It is not (yet) reliably available
+# on crates.io for the version this app targets, so we pin the official
+# v0.3.0 release tag of the standalone gpui repository.
+gpui = { git = "https://github.com/zed-industries/gpui", tag = "v0.3.0" }
+gpui_platform = { git = "https://github.com/zed-industries/gpui", tag = "v0.3.0" }
+
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+# The installer extracts a gzip-compressed copy of nimbus.exe appended to
+# its own binary (see src/bin/nimbus-setup.rs). Already in the lockfile as a
+# transitive dependency, so this adds no new packages.
+flate2 = "1"
+
+[build-dependencies]
+# Embeds assets/nimbus.ico into the Windows executable (build.rs).
+embed-resource = "3"
+
+[profile.release]
+opt-level = 3
+# Fat LTO under a test (Phase 1, docs/PERFORMANCE.md): cross-crate
+# inlining usually shaves a little size and time off a single-binary app
+# like this. If the CI link step shows it is not worth the build time, the
+# results log will say so and this reverts to "thin".
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true

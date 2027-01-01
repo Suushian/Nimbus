@@ -1,0 +1,2 @@
+// Application icon resource, embedded by build.rs on Windows.
+1 ICON "nimbus.ico"
