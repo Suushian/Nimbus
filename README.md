@@ -32,7 +32,7 @@ Just you and your day.
 
 ### Recommended — the Nimbus installer
 
-**[⬇ Nimbus-Setup-1.0.0.exe](https://github.com/Suushian/Test-App/releases/latest/download/Nimbus-Setup-1.0.0.exe)**
+**[⬇ Nimbus-Setup-2.0.0.exe](https://github.com/Suushian/Nimbus/releases/latest/download/Nimbus-Setup-2.0.0.exe)**
 
 The installer is Nimbus's own — a small GPUI binary that looks exactly like
 the app, not a generic wizard. You choose the install folder, it creates
