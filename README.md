@@ -54,6 +54,28 @@ Tasks can carry a due date, shown as a badge tinted by urgency — red when
 overdue, sky-blue today, amber within three days, grey beyond. A new task
 created from **Today** inherits today's date; from **Upcoming**, tomorrow's.
 
+Dates can be shown in the **Persian (Jalali) calendar** — the default — with
+Persian month/weekday names and digits («امروز»، «فردا»، «۱۰ دی ۱۴۰۵»). Toggle
+between **خورشیدی** and **Gregorian** with the calendar button in the status
+bar; the choice persists. Storage is always Gregorian epoch days, so the
+toggle is display-only.
+
+### Recurring tasks
+
+Hover a task and click its repeat button to cycle
+**off → Daily → Weekly → Monthly**. Completing a recurring task keeps the
+finished instance in **Done** and spawns the next occurrence, due one period
+later (if that lands in the past, it keeps advancing until it is in the
+future). A small repeat glyph next to the due badge marks recurring tasks.
+
+### Focus mode
+
+Hover an open task and click its crosshair button to focus on it for
+25 minutes: the main pane switches to a large timer ring with the remaining
+time, and you can pause, resume, complete the task or stop. <kbd>Esc</kbd>
+leaves focus mode. Sessions are not persisted across restarts. The timer
+only wakes while a session runs, so idle CPU stays at zero.
+
 ### Search
 
 <kbd>Ctrl</kbd>+<kbd>K</kbd> focuses the sidebar search box. It filters the
@@ -84,7 +106,7 @@ Completed tasks always sink to the bottom whichever order is active.
 | Shortcut | Action |
 | --- | --- |
 | <kbd>Enter</kbd> | Add the task in the composer |
-| <kbd>Esc</kbd> | Clear the focused field |
+| <kbd>Esc</kbd> | Clear the focused field; leave focus mode |
 | <kbd>Ctrl</kbd>+<kbd>N</kbd> | Focus the composer |
 | <kbd>Ctrl</kbd>+<kbd>K</kbd> | Focus search |
 | <kbd>Ctrl</kbd>+<kbd>B</kbd> | Toggle the sidebar |
@@ -301,6 +323,8 @@ Actions log archive is not always downloadable.
 - Projects can be created and deleted but not yet renamed.
 - Tasks cannot be reordered by hand; `Manual` sort means creation order.
 - There is no per-task note or description field.
+- Recurring tasks support fixed Daily/Weekly/Monthly periods only.
+- Focus sessions are fixed at 25 minutes and are not persisted.
 - The window is not resizable below 900×600.
 
 ## License
