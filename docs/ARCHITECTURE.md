@@ -352,6 +352,16 @@ result with the element's own `text_color`. So:
 
 `icons::icon` applies the caller's colour for exactly this reason.
 
+One consequence: a hover style on a wrapper can never re-tint a glyph
+inside it. The window-control buttons therefore track hover in
+`Nimbus::window_hover` and rebuild their glyphs in the hover colour — white
+on the deep-red `danger_deep` surface for close (the old pairing, muted grey
+on light-red `danger`, measured ~1.1:1). The palette as a whole is held to
+WCAG AA on the surfaces each token carries small text on (measured over a
+black backdrop, the worst case for the translucent fills); `text_faint` was
+raised from `#5D6775` (2.9–3.6:1) to `#75808E` (≥4.5:1 everywhere it is
+used) for the same reason.
+
 The progress ring is the exception that proves the rule. It used to be two
 SVG documents (track + arc, one tint each) as siblings in the ring's
 container — but a GPUI `div` lays children out in a **column**, so the arc

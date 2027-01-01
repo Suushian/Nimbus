@@ -117,6 +117,15 @@ pub struct Theme {
     pub danger: Hsla,
     /// Destructive tint.
     pub danger_soft: Hsla,
+    /// Deep red reserved for the window-close button's hover surface. The
+    /// regular `danger` (#F87171) is a light red: white on it measures only
+    /// ~2.8:1, while white on this is ~4.8:1 — the glyph stays legible the
+    /// way Windows' own caption button (#E81123) intends.
+    pub danger_deep: Hsla,
+    /// Foreground meant to sit *on* the accent: near-black navy. The accent
+    /// is a bright sky blue, so light glyphs on it (a white check) measure
+    /// under 2:1; this dark tone measures ~9:1 on the same surface.
+    pub on_accent: Hsla,
     /// Success and completion.
     pub success: Hsla,
     /// Attention — used for medium priority and near-due dates.
@@ -165,13 +174,20 @@ impl Theme {
             shade: alpha(0x02040A, 0.45),
             text: solid(0xE7EAF0),
             text_muted: solid(0x98A2B0),
-            text_faint: solid(0x5D6775),
+            // ≥4.5:1 against every surface this carries small text on
+            // (panel, panel_hi, sidebar, canvas — measured over a black
+            // backdrop, the worst case for these translucent fills). The
+            // previous #5D6775 measured 2.9–3.6:1, below AA for the section
+            // labels, keycaps, badges and placeholders it is used for.
+            text_faint: solid(0x75808E),
             accent: solid(0x38BDF8),
             accent_hi: solid(0x7DD3FC),
             accent_soft: alpha(0x38BDF8, 0.14),
             accent_faint: alpha(0x38BDF8, 0.07),
             danger: solid(0xF87171),
             danger_soft: alpha(0xF87171, 0.14),
+            danger_deep: solid(0xDC2626),
+            on_accent: solid(0x0A0C10),
             success: solid(0x4ADE80),
             warning: solid(0xFBBF24),
         }

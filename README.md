@@ -140,9 +140,12 @@ arrows to select, <kbd>Ctrl</kbd>+<kbd>A</kbd>/<kbd>C</kbd>/<kbd>V</kbd>/<kbd>X<
 | Shade | `#02040A` @ 45% | Lifts each pane off the surface beneath it |
 | Text | `#E7EAF0` | Primary |
 | Muted text | `#98A2B0` | Secondary |
+| Faint text | `#75808E` | Tertiary labels — tuned to ≥ 4.5:1 on every surface |
 | Accent | `#38BDF8` | Sky blue — the only accent |
 | Success | `#4ADE80` | Completion, "all clear" |
 | Danger | `#F87171` | Overdue, delete |
+| Danger (deep) | `#DC2626` | Window close-button hover — white on it is ~4.8:1 |
+| On accent | `#0A0C10` | Glyphs on the accent (a light glyph there is < 2:1) |
 
 Depth comes from light, not from stacking. Each pane is a thin film over the
 backdrop with a bright rim along its top edge and a dimmer bounce along its

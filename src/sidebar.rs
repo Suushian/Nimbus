@@ -237,7 +237,7 @@ fn brand_mark(theme: Theme) -> impl IntoElement {
             theme.accent.opacity(0.35),
         )
         .blur_radius(px(10.0))])
-        .child(icons::check(rgb(0x0A0C10), 16.0))
+        .child(icons::check(theme.on_accent, 16.0))
 }
 
 /// The sliding highlight behind the active view icon.

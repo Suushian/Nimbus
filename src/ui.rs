@@ -115,6 +115,11 @@ pub struct Nimbus {
     /// Monotonic id handed to each focus session; the timer loop captures
     /// it so a stale loop from a previous session stops itself.
     focus_seq: u64,
+    /// Which window-control button (`"minimize"` / `"maximize"` / `"close"`)
+    /// the pointer is over, so the title bar can re-tint the glyphs — their
+    /// colour is baked into the SVG at build time and cannot follow a
+    /// CSS-style hover on the wrapper.
+    window_hover: Option<&'static str>,
     /// Cached film-grain SVG document, keyed by `grain_size`. Rebuilt only
     /// when the window is resized — see `components::grain_document` for why
     /// rebuilding it every frame is wasteful during 60 fps animations.
@@ -148,6 +153,7 @@ impl Nimbus {
             undo: None,
             focus: None,
             focus_seq: 0,
+            window_hover: None,
             grain_document: std::sync::Arc::from(""),
             grain_size: (0, 0),
         }
@@ -419,6 +425,26 @@ impl Nimbus {
     fn render_titlebar(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
 
+        // Caption glyphs re-tint with hover (tracked in `window_hover`):
+        // bright on the raised surface for min/max, white on the deep-red
+        // surface for close. Muted grey on the old light-red danger surface
+        // measured ~1.1:1 — effectively invisible.
+        let minimize_color = if self.window_hover == Some("minimize") {
+            theme.text
+        } else {
+            theme.text_muted
+        };
+        let maximize_color = if self.window_hover == Some("maximize") {
+            theme.text
+        } else {
+            theme.text_muted
+        };
+        let close_color: gpui::Hsla = if self.window_hover == Some("close") {
+            gpui::rgb(0xFFFFFF).into()
+        } else {
+            theme.text_muted
+        };
+
         // The title bar is the top rim of the window, so it carries the
         // brightest edge in the interface: the light source is directly above.
         glass_pane(theme, theme.ribbon)
@@ -427,7 +453,6 @@ impl Nimbus {
             .justify_between()
             .h(px(theme::TITLEBAR_HEIGHT))
             .pl(px(14.0))
-            .pr(px(6.0))
             .border_color(theme.glass_edge)
             .child(
                 div()
@@ -460,11 +485,11 @@ impl Nimbus {
                 div()
                     .flex()
                     .items_center()
-                    .gap_0p5()
                     .child(self.window_button(
                         "minimize",
                         WindowControlArea::Min,
-                        icons::minimize(theme.text_muted, 12.0),
+                        icons::minimize(minimize_color, 12.0),
+                        cx,
                         cx.listener(|_, _: &ClickEvent, window: &mut Window, _: &mut Context<Self>| {
                             window.minimize_window();
                         }),
@@ -472,7 +497,8 @@ impl Nimbus {
                     .child(self.window_button(
                         "maximize",
                         WindowControlArea::Max,
-                        icons::maximize(theme.text_muted, 12.0),
+                        icons::maximize(maximize_color, 12.0),
+                        cx,
                         cx.listener(|_, _: &ClickEvent, window: &mut Window, _: &mut Context<Self>| {
                             window.zoom_window();
                         }),
@@ -480,7 +506,8 @@ impl Nimbus {
                     .child(self.window_button(
                         "close",
                         WindowControlArea::Close,
-                        icons::close(theme.text_muted, 12.0),
+                        icons::close(close_color, 12.0),
+                        cx,
                         cx.listener(|_, _: &ClickEvent, window: &mut Window, _: &mut Context<Self>| {
                             window.remove_window();
                         }),
@@ -496,27 +523,43 @@ impl Nimbus {
         id: &'static str,
         area: WindowControlArea,
         icon: gpui::Svg,
+        cx: &mut Context<Self>,
         on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     ) -> impl IntoElement {
         let theme = self.theme;
         let is_close = id == "close";
 
-        // The glyph colour is baked into `icon` by `icons::*`. Text colour does
-        // not inherit down to an `svg` element, so styling this wrapper's hover
-        // state could never tint the child glyph — the hover feedback comes
-        // from the button surface instead.
+        // Native-sized caption buttons (46×40, flush to the top-right
+        // corner) so the hit target matches Windows' own. The glyph colour
+        // is baked into `icon` by `icons::*` and cannot follow a hover style
+        // on this wrapper, so hover is tracked in `window_hover` and the
+        // caller re-tints the glyph per state; the surface change (deep red
+        // for close, raised for the others) comes from `.hover()`.
 
         div()
             .id(id)
             .flex()
             .items_center()
             .justify_center()
-            .size(px(30.0))
-            .rounded_md()
+            .w(px(46.0))
+            .h(px(40.0))
             .window_control_area(area)
             .cursor_pointer()
-            .hover(move |style| style.bg(if is_close { theme.danger } else { theme.raised }))
+            .hover(move |style| style.bg(if is_close { theme.danger_deep } else { theme.raised }))
             .active(|style| style.opacity(0.8))
+            .on_hover(cx.listener(move |this, hovered: &bool, _: &mut Window, cx: &mut Context<Self>| {
+                let next = if *hovered {
+                    Some(id)
+                } else if this.window_hover == Some(id) {
+                    None
+                } else {
+                    this.window_hover
+                };
+                if next != this.window_hover {
+                    this.window_hover = next;
+                    cx.notify();
+                }
+            }))
             .on_click(on_click)
             .child(icon)
     }

@@ -348,7 +348,7 @@ fn add_button(nimbus: &Nimbus, ready: bool, cx: &mut Context<Nimbus>) -> impl In
                     phase.interpolate_between_clamped(
                         0.0..=1.0,
                         theme.text_faint,
-                        theme.ribbon,
+                        theme.on_accent,
                     ),
                     15.0,
                 ))

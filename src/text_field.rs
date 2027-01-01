@@ -75,7 +75,9 @@ impl TextField {
             focus_handle: cx.focus_handle(),
             content: SharedString::new_static(""),
             placeholder: SharedString::new_static(""),
-            placeholder_color: rgba(0x5D6775FF).into(),
+            // Matches theme.text_faint (kept in sync by hand: the field is
+            // constructed before/outside a Theme value).
+            placeholder_color: rgba(0x75808EFF).into(),
             text_color: rgba(0xE7EAF0FF).into(),
             caret_color: rgba(0x38BDF8FF).into(),
             selection_color: rgba(0x38BDF840).into(),

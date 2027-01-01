@@ -186,7 +186,9 @@ pub fn checkbox(id: u64, done: bool, theme: Theme) -> impl IntoElement {
                         ),
                     )
                     .bg(theme.accent.opacity(value))
-                    .child(icons::check(theme.text, 13.0).opacity(value))
+                    // Dark check on the sky accent (~9:1); a light glyph
+                    // measured under 2:1 here. Same pairing as the brand mark.
+                    .child(icons::check(theme.on_accent, 13.0).opacity(value))
             },
         ),
     )
@@ -196,7 +198,9 @@ pub fn checkbox(id: u64, done: bool, theme: Theme) -> impl IntoElement {
 /// hollow ring so the row still reads as interactive.
 pub fn priority_dot(priority: Priority, theme: Theme) -> impl IntoElement {
     let (color, filled) = match priority {
-        Priority::None => (theme.text_faint, false),
+        // The hollow "no priority" ring is an affordance (click to cycle),
+        // so it uses the muted tone at full strength rather than faint.
+        Priority::None => (theme.text_muted, false),
         Priority::Low => (theme.accent, true),
         Priority::Medium => (theme.warning, true),
         Priority::High => (theme.danger, true),
@@ -211,7 +215,7 @@ pub fn priority_dot(priority: Priority, theme: Theme) -> impl IntoElement {
         .when_else(
             filled,
             |el| el.bg(color),
-            |el| el.border_1().border_color(color.opacity(0.7)),
+            |el| el.border_1().border_color(color),
         )
 }
 
