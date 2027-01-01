@@ -18,9 +18,13 @@ spring-driven motion throughout. No clutter — just your day.
 
 ## Download
 
-Grab the latest `nimbus.exe` from the
-[Releases page](https://github.com/Suushian/Test-App/releases/latest), or build
-it yourself (see [Building](#building)).
+For most people, download **Nimbus-Setup-<version>.exe** from the
+[Releases page](https://github.com/Suushian/Test-App/releases/latest) and run
+it. The installer is per-user (no administrator rights needed), creates a
+Start Menu shortcut, optionally adds a desktop shortcut, and can be removed
+cleanly from Windows Settings. Prefer no installation? The portable
+`nimbus.exe` is attached to the same release. Build it yourself (see
+[Building](#building)).
 
 Every push also publishes a build as a workflow artifact under
 **Actions → latest run → Artifacts → `nimbus-windows-x64`**.
@@ -332,15 +336,26 @@ cargo build --release
 # target/release/nimbus.exe
 ```
 
+With Inno Setup installed, the same build can be packaged as a per-user
+installer:
+
+```powershell
+ISCC.exe installer\nimbus.iss
+# dist-installer/Nimbus-Setup-<version>.exe
+```
+
+CI passes the Cargo.toml version to the script automatically.
+
 ---
 
 ## Continuous integration
 
 `.github/workflows/build.yml` runs on `windows-latest`:
 
-1. `cargo check --all-targets`
-2. `cargo build --release`
-3. uploads `target/release/nimbus.exe` as the `nimbus-windows-x64` artifact
+1. `cargo check --locked --all-targets` and `cargo test --locked`
+2. `cargo build --release --locked`
+3. compiles `installer/nimbus.iss` with Inno Setup
+4. uploads `nimbus.exe` and the installer as the `nimbus-windows-x64` artifact
 
 The cargo registry and target directory are cached between runs. If
 `cargo check` fails, the compiler output is mirrored into a comment on the
@@ -352,11 +367,10 @@ Actions log archive is not always downloadable.
 
 ## Known limitations
 
-- Projects can be created and deleted but not yet renamed.
 - Tasks cannot be reordered by hand; `Manual` sort means creation order.
 - There is no per-task note or description field.
 - Recurring tasks support fixed Daily/Weekly/Monthly periods only.
-- Focus sessions are fixed at 25 minutes and are not persisted.
+- Focus sessions are not persisted.
 - The window is not resizable below 900×600.
 
 ## License

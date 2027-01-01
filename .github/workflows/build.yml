@@ -64,6 +64,31 @@ jobs:
             echo "::warning title=Binary size budget exceeded::nimbus.exe is $exe_size bytes (budget 11000000, see docs/PERFORMANCE.md)"
           fi
 
+      - name: Build installer
+        shell: pwsh
+        run: |
+          $version = $null
+          foreach ($line in Get-Content Cargo.toml) {
+            if ($line -match '^version\s*=\s*"([^"]+)"') { $version = $Matches[1]; break }
+          }
+          if (-not $version) { throw "Could not determine the package version from Cargo.toml." }
+          $candidates = @(
+            "C:\Program Files (x86)\Inno Setup 6\ISCC.exe",
+            "C:\Program Files\Inno Setup 6\ISCC.exe"
+          )
+          $iscc = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $iscc) {
+            choco install innosetup --no-progress -y
+            $iscc = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+          }
+          if (-not $iscc) { throw "ISCC.exe was not found after attempting to install Inno Setup." }
+          & $iscc "/DMyAppVersion=$version" "installer\nimbus.iss"
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed with exit code $LASTEXITCODE." }
+          $installer = "dist-installer\Nimbus-Setup-$version.exe"
+          if (-not (Test-Path $installer)) { throw "Installer output was not created: $installer" }
+          $installerSize = (Get-Item $installer).Length
+          Add-Content $env:GITHUB_STEP_SUMMARY "installer=$installer ($installerSize bytes)"
+
       - name: Upload binary
         uses: actions/upload-artifact@v4
         with:
@@ -72,6 +97,7 @@ jobs:
             target/release/nimbus.exe
             build-info.txt
             Cargo.lock
+            dist-installer/Nimbus-Setup-*.exe
           if-no-files-found: error
 
       # On failure the compiler output is mirrored into an issue comment so it
@@ -180,8 +206,13 @@ jobs:
             find dist -type f
             exit 1
           fi
+          setup=$(find dist -iname 'Nimbus-Setup-*.exe' -print -quit)
+          assets=("$exe#Nimbus portable exe for Windows x64")
+          if [ -n "$setup" ]; then
+            assets+=("$setup#Nimbus installer for Windows x64")
+          fi
           gh release create "${GITHUB_REF_NAME}" \
-            "$exe#Nimbus for Windows x64" \
+            "${assets[@]}" \
             --repo "$GITHUB_REPOSITORY" \
             --title "Nimbus ${GITHUB_REF_NAME}" \
             --generate-notes

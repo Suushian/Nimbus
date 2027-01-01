@@ -452,3 +452,19 @@ The document itself is built by `components::grain_document` and cached in
 resize. Formatting it per frame would be wasted work — during a spring the
 tree is rebuilt at display rate — because GPUI's sprite cache is keyed on
 the document hash plus painted size, both unchanged between resizes.
+
+### Distribution: portable exe and installer
+
+Releases attach both the portable `nimbus.exe` and an Inno Setup installer
+(`installer/nimbus.iss`). The installer is per-user
+(`%LOCALAPPDATA%\Programs\Nimbus`, no elevation), uses Inno's modern
+wizard with the directory and program-group pages skipped, creates a Start
+Menu shortcut (desktop shortcut optional and unchecked), and offers to
+launch the app when finished. CI passes the Cargo.toml version with
+`/DMyAppVersion=...` and uploads the resulting
+`Nimbus-Setup-<version>.exe` alongside the portable binary.
+
+User data is deliberately outside the install directory
+(`%APPDATA%\Nimbus\tasks.json`), so uninstalling removes the program and
+shortcuts but keeps tasks and settings; reinstalling over an existing copy
+is an in-place overwrite via `ignoreversion`.
