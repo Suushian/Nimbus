@@ -377,7 +377,7 @@ fn view_button(_view_self: &SidebarView, snapshot: &SidebarSnapshot, view: View,
         .rounded_md()
         .cursor_pointer()
         .tooltip(label_tooltip(
-            format!("{} (Ctrl+{})", view.label(), view.index() + 1),
+            format!("{} (Ctrl+{})", view.label(), view.index() as usize + 1),
             theme,
         ))
         .when(!active, |el| el.hover(|style| style.bg(theme.panel_hi)))

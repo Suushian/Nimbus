@@ -846,6 +846,12 @@ fn priority_button(
     theme: Theme,
     cx: &mut Context<ListView>,
 ) -> impl IntoElement {
+    let priority_name = match priority {
+        model::Priority::None => "None",
+        model::Priority::Low => "Low",
+        model::Priority::Medium => "Medium",
+        model::Priority::High => "High",
+    };
     div()
         .id(("priority", id))
         .flex()
@@ -861,7 +867,7 @@ fn priority_button(
             parent.update(cx, |nimbus, cx| nimbus.cycle_priority(id, window, cx));
         }))
         .tooltip(label_tooltip(
-            format!("Priority: {} — click to cycle", priority.label()),
+            format!("Priority: {} — click to cycle", priority_name),
             theme,
         ))
         .child(priority_dot(priority, theme))
