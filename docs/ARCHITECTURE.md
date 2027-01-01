@@ -458,10 +458,13 @@ apply live through the same paths and persistence as the settings panel,
 so the window re-themes under the card as the user picks — with Enter
 advancing and Esc stepping back via the root action handlers (the root
 pane tracks an onboarding focus handle so keys land while no text field
-is mounted). Legacy store files default `onboarded` to `true` through a
-field-level serde default, so upgrades never re-onboard anyone; fresh
-installs seed `false` from `Settings::default`. Settings → "Welcome
-setup" re-arms the flag to replay the flow.
+is mounted). Setup debt is tracked per major version
+(`Settings::onboarded_major` vs the binary's major): the flow shows
+once per major release — so a major upgrade can offer new preferences
+pre-selected from the user's current settings — and never on point
+releases; store files predating the flag read as "never" through the
+struct-level serde default. Settings → "Welcome setup" resets the
+stamp to replay the flow.
 
 One consequence: a hover style on a wrapper can never re-tint a glyph
 inside it. The window-control buttons therefore track hover in
