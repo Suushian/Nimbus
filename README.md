@@ -225,16 +225,6 @@ binary — the same artefact the Releases page ships.
 
 ---
 
-## Known limitations
-
-- Tasks cannot be reordered by hand; *Manual* sort means creation order.
-- There is no per-task note or description field.
-- Recurring tasks support fixed Daily/Weekly/Monthly periods only.
-- Focus sessions are not persisted across restarts.
-- The window is not resizable below 900×600.
-
----
-
 <div align="center">
 
 **Nimbus** — your day, beautifully organized.
