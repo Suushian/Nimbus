@@ -1019,20 +1019,22 @@ impl Render for Nimbus {
             .on_action(cx.listener(Self::on_view_done))
             .on_action(cx.listener(Self::on_toggle_settings))
             .child(self.render_titlebar(cx))
-            .when_else(
-                self.onboarding_active(),
-                |el| el.child(crate::onboarding::onboarding(self, cx)),
-                |el| {
-                    el.child(
-                        div()
-                            .flex()
-                            .flex_1()
-                            .min_h_0()
-                            .child(self.sidebar.clone())
-                            .child(content::render(self, &self.list, window, cx)),
-                    )
-                },
-            )
+            // Two sequential `when`s rather than one `when_else`: both
+            // branches build with `cx`, and a single call would borrow
+            // it uniquely in two closures at once.
+            .when(self.onboarding_active(), |el| {
+                el.child(crate::onboarding::onboarding(self, cx))
+            })
+            .when(!self.onboarding_active(), |el| {
+                el.child(
+                    div()
+                        .flex()
+                        .flex_1()
+                        .min_h_0()
+                        .child(self.sidebar.clone())
+                        .child(content::render(self, &self.list, window, cx)),
+                )
+            })
             // The settings panel floats above the interface (but below the
             // grain, so the whole window keeps one film finish).
             .when(self.settings_open, |el| {

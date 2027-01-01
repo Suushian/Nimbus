@@ -19,8 +19,8 @@
 //! language matches the rest of the window.
 
 use gpui::{
-    AnimationPhase, ClickEvent, Context, FontWeight, SpringAnimation, Window, div, prelude::*,
-    px,
+    AnimationExt as _, AnimationPhase, ClickEvent, Context, Focusable, FontWeight,
+    SpringAnimation, Window, div, prelude::*, px,
 };
 
 use crate::{
@@ -138,8 +138,8 @@ pub(crate) fn onboarding(nimbus: &Nimbus, cx: &mut Context<Nimbus>) -> gpui::Any
                     "onboarding-card",
                     SpringAnimation::new(theme::SPRING_SMOOTH)
                         .with_epsilon(theme::SPRING_EPSILON)
-                        .from(AnimationPhase(0.0))
-                        .to(AnimationPhase(1.0)),
+                        .to(AnimationPhase(1.0))
+                        .from(AnimationPhase(0.0)),
                     move |el, phase| {
                         let p = phase.0.clamp(0.0, 1.0);
                         el.opacity(p).mt(px(16.0 * (1.0 - p)))
@@ -175,7 +175,7 @@ pub(crate) fn onboarding(nimbus: &Nimbus, cx: &mut Context<Nimbus>) -> gpui::Any
                     )
                 })
                 .child(step_body(nimbus, step, theme, strings, cx))
-                .child(footer(nimbus, step, theme, strings, cx)),
+                .child(footer(step, theme, strings, cx)),
         )
         .into_any_element()
 }
@@ -206,8 +206,8 @@ fn step_body(
             ("onboarding-step", step),
             SpringAnimation::new(theme::SPRING_SMOOTH)
                 .with_epsilon(theme::SPRING_EPSILON)
-                .from(AnimationPhase(0.0))
-                .to(AnimationPhase(1.0)),
+                .to(AnimationPhase(1.0))
+                .from(AnimationPhase(0.0)),
             move |el, phase| {
                 let p = phase.0.clamp(0.0, 1.0);
                 el.opacity(p)
@@ -221,7 +221,6 @@ fn step_body(
 
 /// Back (steps 2–4) · progress dots (steps 1–4) · primary action.
 fn footer(
-    nimbus: &Nimbus,
     step: usize,
     theme: Theme,
     strings: &'static Strings,
@@ -902,8 +901,8 @@ fn done_step(
                     "onboarding-done-pop",
                     SpringAnimation::new(theme::SPRING_SNAPPY)
                         .with_epsilon(theme::SPRING_EPSILON)
-                        .from(AnimationPhase(0.0))
-                        .to(AnimationPhase(1.0)),
+                        .to(AnimationPhase(1.0))
+                        .from(AnimationPhase(0.0)),
                     move |el, phase| {
                         let p = phase.0.clamp(0.0, 1.0);
                         el.opacity(p)
