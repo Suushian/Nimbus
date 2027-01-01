@@ -660,6 +660,7 @@ impl gpui::Element for TextElement {
         let cursor = input.cursor_offset();
         let style = window.text_style();
 
+        let has_content = !content.is_empty();
         let (display_text, text_color) = if content.is_empty() {
             (input.placeholder.clone(), input.placeholder_color)
         } else {
@@ -704,7 +705,7 @@ impl gpui::Element for TextElement {
         let font_size = style.font_size.to_pixels(window.rem_size());
         let line = window
             .text_system()
-            .shape_line(display_text, font_size, &runs, None);
+            .shape_line(display_text.clone(), font_size, &runs, None);
 
         let cursor_pos = line.x_for_index(cursor);
         // The caret glides: until its spring settles it is drawn at the
@@ -752,7 +753,7 @@ impl gpui::Element for TextElement {
         // still shaped above for hit-testing (`last_layout`).
         let mut segments: Vec<(ShapedLine, Point<Pixels>)> = Vec::new();
         if !cx.reduce_motion()
-            && !content.is_empty()
+            && has_content
             && input.marked_range.is_none()
             && let Some(anim) = input.insertion_anim.as_ref()
         {
