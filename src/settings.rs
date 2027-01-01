@@ -331,7 +331,7 @@ fn segmented_control(
                 .bottom_0()
                 .w(relative(1.0 / count))
                 .with_spring(
-                    (id, "pill"),
+                    (id, 0usize),
                     SpringAnimation::new(theme::SPRING_SNAPPY)
                         .with_epsilon(theme::SPRING_EPSILON)
                         .to(AnimationPhase(selected as f32)),
@@ -407,7 +407,7 @@ fn switch(
             on_click(this, window, cx);
         }))
         .with_spring(
-            (id, "track"),
+            (id, 0usize),
             SpringAnimation::new(theme::SPRING_SNAPPY)
                 .with_epsilon(theme::SPRING_EPSILON)
                 .to(AnimationPhase(if on { 1.0 } else { 0.0 })),
@@ -457,7 +457,7 @@ fn accent_swatches(
                     let preset = *preset;
                     let selected = selected_accent == preset;
                     div()
-                        .id(("accent", preset.label()))
+                        .id(("accent", preset.index()))
                         .relative()
                         .flex()
                         .items_center()
@@ -474,7 +474,7 @@ fn accent_swatches(
                             },
                         ))
                         .with_spring(
-                            ("accent-ring", preset.label()),
+                            ("accent-ring", preset.index()),
                             SpringAnimation::new(theme::SPRING_SNAPPY)
                                 .with_epsilon(theme::SPRING_EPSILON)
                                 .to(AnimationPhase(if selected { 1.0 } else { 0.0 })),
@@ -484,7 +484,7 @@ fn accent_swatches(
                         )
                         .child(
                             div().with_spring(
-                                ("accent-check", preset.label()),
+                                ("accent-check", preset.index()),
                                 SpringAnimation::new(theme::SPRING_SNAPPY)
                                     .with_epsilon(theme::SPRING_EPSILON)
                                     .to(AnimationPhase(if selected { 1.0 } else { 0.0 })),

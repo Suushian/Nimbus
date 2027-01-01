@@ -113,6 +113,18 @@ impl AccentPreset {
         }
     }
 
+    /// Position in `ALL` (for element ids).
+    pub fn index(self) -> usize {
+        match self {
+            Self::Sky => 0,
+            Self::Indigo => 1,
+            Self::Violet => 2,
+            Self::Rose => 3,
+            Self::Amber => 4,
+            Self::Emerald => 5,
+        }
+    }
+
     /// The bright accent fill, used in both themes.
     pub fn base(self) -> Hsla {
         solid(match self {
