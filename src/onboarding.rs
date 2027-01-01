@@ -2,10 +2,11 @@
 //! (language, theme, accent, calendar) and a finishing step with the
 //! GitHub star call-to-action.
 //!
-//! The flow replaces the main pane in `Nimbus::render` while the
-//! persisted `onboarded` flag is false, so it shows exactly once per
-//! install (existing users' files default the flag to `true` — see
-//! `model::Settings`). Every choice is applied live through the same
+//! The flow replaces the main pane in `Nimbus::render` while setup is
+//! owed for this major version (`onboarded_major` behind the running
+//! app's major — see `model::Settings`), so it shows once per major
+//! release and never on point releases. Every choice is applied live
+//! through the same
 //! setters the settings panel uses — the whole window, this card
 //! included, re-themes as you pick — and persisted immediately, so
 //! closing the app mid-flow keeps the choices made so far and the flow
@@ -25,7 +26,7 @@ use gpui::{
 
 use crate::{
     icons,
-    model::{DateFormat, Language},
+    model::{DateFormat, Language, app_major_version},
     strings::Strings,
     theme::{self, AccentPreset, Theme, ThemeMode},
     ui::Nimbus,
@@ -71,7 +72,7 @@ impl Nimbus {
     /// hands the keyboard to the composer it will focus on entry.
     pub(crate) fn onboarding_finish(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let mut settings = self.store.settings();
-        settings.onboarded = true;
+        settings.onboarded_major = app_major_version();
         self.store.set_settings(settings);
         let composer = self.input.focus_handle(cx);
         window.focus(&composer, cx);
@@ -83,7 +84,7 @@ impl Nimbus {
     /// fight the flow for a few hundred ms) and re-arms the flag.
     pub(crate) fn restart_onboarding(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let mut settings = self.store.settings();
-        settings.onboarded = false;
+        settings.onboarded_major = 0;
         self.store.set_settings(settings);
         self.onboarding_step = STEP_WELCOME;
         self.onboarding_dir = 1.0;
@@ -949,14 +950,15 @@ fn done_step(
         .child(
             // The GitHub star call-to-action: opens the project page,
             // where the star button lives. Kept separate from finishing
-            // so starring never traps the user in the flow.
+            // so starring never traps the user in the flow. The card is
+            // a column — header row, then the sub-line full-width below
+            // it — because the earlier single-row layout (sub on the
+            // right) overflowed the card: flex shrank the icon box and
+            // pushed the sub text past the border.
             div()
                 .id("onboarding-star")
                 .mt(px(22.0))
                 .w_full()
-                .flex()
-                .items_center()
-                .gap(px(12.0))
                 .p(px(12.0))
                 .rounded(px(12.0))
                 .bg(theme.panel)
@@ -969,46 +971,48 @@ fn done_step(
                 }))
                 .child(
                     div()
-                        .size(px(38.0))
-                        .rounded(px(9.0))
-                        .bg(theme.accent_soft)
                         .flex()
                         .items_center()
-                        .justify_center()
-                        .child(icons::star(theme.accent_text, 18.0)),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
+                        .gap(px(12.0))
                         .child(
                             div()
-                                .text_sm()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(theme.text)
-                                .child(strings.ob_star_title),
+                                .size(px(38.0))
+                                .rounded(px(9.0))
+                                .bg(theme.accent_soft)
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .child(icons::star(theme.accent_text, 18.0)),
                         )
                         .child(
                             div()
-                                .text_xs()
-                                .text_color(theme.text_faint)
-                                .child("github.com/Suushian/Nimbus"),
-                        ),
+                                .flex()
+                                .flex_col()
+                                .min_w_0()
+                                .child(
+                                    div()
+                                        .text_sm()
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(theme.text)
+                                        .child(strings.ob_star_title),
+                                )
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(theme.text_faint)
+                                        .child("github.com/Suushian/Nimbus"),
+                                ),
+                        )
+                        .child(div().flex_1())
+                        .child(icons::chevron_right(theme.text_faint, 16.0)),
                 )
-                .child(div().flex_1())
                 .child(
                     div()
-                        .flex()
-                        .flex_col()
-                        .items_end()
-                        .child(
-                            div()
-                                .text_xs()
-                                .text_color(theme.text_faint)
-                                .child(strings.ob_star_sub),
-                        ),
-                )
-                .child(icons::chevron_right(theme.text_faint, 16.0)),
+                        .mt(px(8.0))
+                        .text_xs()
+                        .text_color(theme.text_faint)
+                        .child(strings.ob_star_sub),
+                ),
         )
         .into_any_element()
 }

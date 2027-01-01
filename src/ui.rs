@@ -22,7 +22,8 @@ use crate::{
     components::{glass_pane, grain_document, grain_overlay, sheen_pane},
     content,
     icons,
-    model::{DateFormat, Language, ProjectId, Scope, Sort, Store, Task, TaskId, View},
+    model::{DateFormat, Language, ProjectId, Scope, Sort, Store, Task, TaskId, View,
+        app_major_version},
     sidebar,
     strings::Strings,
     text_field::TextField,
@@ -141,7 +142,7 @@ pub struct Nimbus {
     /// cancels the pending unmount.
     pub(crate) settings_seq: u64,
     /// First-run onboarding step (0 welcome … 5 done); only consulted
-    /// while the persisted `onboarded` flag is false (see
+    /// while setup is owed for this major version (see
     /// `onboarding_active`). The methods that drive it live in
     /// `crate::onboarding`.
     pub(crate) onboarding_step: usize,
@@ -202,7 +203,7 @@ impl Nimbus {
         // A fresh install lands on the onboarding flow (where the
         // composer is not mounted); everyone else starts in the
         // composer as before.
-        if store.settings().onboarded {
+        if store.settings().onboarded_major >= app_major_version() {
             window.focus(&input.focus_handle(cx), cx);
         } else {
             window.focus(&onboarding_focus, cx);
@@ -262,7 +263,7 @@ impl Nimbus {
     /// Whether the first-run onboarding flow should be on screen: every
     /// launch until the flow is finished (or skipped) once.
     pub(crate) fn onboarding_active(&self) -> bool {
-        !self.store.settings().onboarded
+        self.store.settings().onboarded_major < app_major_version()
     }
 
     /// Pushes the current language into the persistent text fields

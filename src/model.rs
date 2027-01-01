@@ -417,20 +417,25 @@ pub struct Settings {
     pub autostart: bool,
     /// Interface language (see [`Language`]).
     pub language: Language,
-    /// Whether the first-run welcome/setup flow has been completed.
-    /// Files written before onboarding existed default to `true` (see the
-    /// field attribute) so existing users are never re-onboarded on
-    /// upgrade; a fresh install seeds `false` via [`Settings::default`].
-    #[serde(default = "default_onboarded")]
-    pub onboarded: bool,
+    /// Major app version whose welcome/setup flow was last completed
+    /// (0 = never). Onboarding shows while this is behind the running
+    /// app's major version ([`app_major_version`]): a major upgrade
+    /// re-offers setup once (its preferences — language included — may
+    /// have grown), point releases never re-onboard, and the flow stays
+    /// skippable with the user's current choices preselected. Store
+    /// files written before the flow existed have no field and read as
+    /// 0 through the struct-level serde default.
+    pub onboarded_major: u32,
 }
 
-/// Serde fallback for store files that predate the onboarding flag: those
-/// installs were set up long before the flow existed, so they count as
-/// already onboarded. Fresh installs never hit this — `Settings::default`
-/// carries `false` explicitly.
-fn default_onboarded() -> bool {
-    true
+/// The running app's major version (`2` for `2.0.0`), parsed from the
+/// crate version the binary was built with.
+pub fn app_major_version() -> u32 {
+    env!("CARGO_PKG_VERSION")
+        .split('.')
+        .next()
+        .and_then(|major| major.parse().ok())
+        .unwrap_or(0)
 }
 
 impl Default for Settings {
@@ -442,7 +447,7 @@ impl Default for Settings {
             grain: true,
             autostart: false,
             language: Language::English,
-            onboarded: false,
+            onboarded_major: 0,
         }
     }
 }
@@ -1129,15 +1134,22 @@ mod tests {
     }
 
     #[test]
-    fn pre_onboarding_settings_count_as_onboarded() {
-        // A store file written before the language/onboarding settings
-        // existed must not re-onboard an existing user on upgrade, and
-        // must land on the historical English UI.
+    fn pre_setup_settings_offer_onboarding_for_this_major() {
+        // A store file written before the setup flag existed (or by a
+        // 2.0.0 build whose only marker was the old bool) reads as
+        // "never set up", so the flow is offered once on this major —
+        // with the existing choices preselected — and the historical
+        // English UI is the language fallback.
         let settings: Settings = serde_json::from_str("{}").expect("empty settings object");
-        assert!(settings.onboarded, "legacy files count as already set up");
+        assert_eq!(settings.onboarded_major, 0);
+        assert!(settings.onboarded_major < app_major_version());
         assert_eq!(settings.language, Language::English);
-        // ...while a fresh install (seeded from Default) starts un-onboarded.
-        assert!(!Settings::default().onboarded);
+        assert_eq!(Settings::default().onboarded_major, 0);
+        // Finishing the flow stamps the current major; from then on the
+        // same major (including point releases) skips it.
+        let done: Settings =
+            serde_json::from_str(r#"{"onboarded_major": 2}"#).expect("stamped settings object");
+        assert_eq!(done.onboarded_major, app_major_version());
     }
 }
 
