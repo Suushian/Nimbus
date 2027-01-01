@@ -13,8 +13,9 @@
 //! the parent entity, which stays the single owner of the store.
 
 use gpui::{
-    AnimationExt as _, AnimationPhase, App, ClickEvent, Context, Entity, Focusable, Render,
-    SpringAnimation, Window, div, prelude::*, px, relative, rgb,
+    Animation, AnimationExt as _, AnimationPhase, App, ClickEvent, Context, Entity, Focusable,
+    MouseDownEvent, Render, SpringAnimation, Window, div, ease_out_quint, prelude::*, px,
+    relative, rgb,
 };
 
 use crate::{
@@ -82,6 +83,10 @@ pub struct SidebarView {
     parent: Entity<Nimbus>,
     search: Entity<TextField>,
     hover: Option<SidebarHover>,
+    /// Project currently being renamed inline, if any.
+    editing_project: Option<ProjectId>,
+    /// The inline editor for `editing_project`.
+    editor: Option<Entity<TextField>>,
 }
 
 impl SidebarView {
@@ -91,6 +96,8 @@ impl SidebarView {
             parent,
             search,
             hover: None,
+            editing_project: None,
+            editor: None,
         };
 
         // The search field owns its text; mirror it into the parent so the
@@ -139,10 +146,74 @@ impl SidebarView {
     pub fn focus_search(&self, window: &mut Window, cx: &mut App) {
         window.focus(&self.search.focus_handle(cx), cx);
     }
+
+    /// Whether the inline editor currently has keyboard focus (see the
+    /// task list's equivalent for why Enter/Esc routing keys off this).
+    pub fn editor_is_focused(&self, window: &Window, cx: &App) -> bool {
+        self.editor
+            .as_ref()
+            .is_some_and(|field| field.read(cx).is_focused(window))
+    }
+
+    /// Opens the inline editor on a project, seeded with its current name
+    /// (fully selected). An edit already in progress is committed first.
+    fn begin_edit(&mut self, id: ProjectId, window: &mut Window, cx: &mut Context<SidebarView>) {
+        if self.editing_project == Some(id) {
+            return;
+        }
+        self.commit_edit(cx);
+        let parent = self.parent.read(cx);
+        let theme = parent.theme;
+        let name = parent
+            .store
+            .project(id)
+            .map(|project| project.name.clone())
+            .unwrap_or_default();
+        let field = cx.new(|cx| {
+            TextField::new(cx)
+                .with_placeholder("")
+                .with_font(px(14.0), px(20.0))
+                .with_colors(theme.text, theme.accent, theme.accent.opacity(0.35))
+        });
+        field.update(cx, |field, cx| field.set_text(&name, window, cx));
+        window.focus(&field.focus_handle(cx), cx);
+        self.editing_project = Some(id);
+        self.editor = Some(field);
+        cx.notify();
+    }
+
+    /// Applies the editor's text (trimmed; empty reverts) and closes it.
+    pub fn commit_edit(&mut self, cx: &mut Context<SidebarView>) {
+        let Some(id) = self.editing_project.take() else {
+            return;
+        };
+        let name = self
+            .editor
+            .take()
+            .map(|field| field.read(cx).content().to_string());
+        if let Some(name) = name {
+            let parent = self.parent.clone();
+            parent.update(cx, |nimbus, cx| nimbus.rename_project(id, &name, cx));
+        }
+        cx.notify();
+    }
+
+    /// Closes the editor without applying anything.
+    pub fn cancel_edit(&mut self, cx: &mut Context<SidebarView>) {
+        if self.editing_project.take().is_some() {
+            self.editor = None;
+            cx.notify();
+        }
+    }
 }
 
 impl Render for SidebarView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // Backstop blur-commit, as in the task list: a keyboard shortcut
+        // can steal focus from the rename editor without a click.
+        if self.editing_project.is_some() && !self.editor_is_focused(window, cx) {
+            self.commit_edit(cx);
+        }
         let snapshot = SidebarSnapshot::from_parent(self.parent.read(cx));
         div()
             .flex()
@@ -431,6 +502,39 @@ fn project_row(view: &SidebarView, snapshot: &SidebarSnapshot, project: &Project
     let active = snapshot.scope == Scope::Project(id);
     let hovered = view.hover == Some(SidebarHover::Project(id));
     let color: gpui::Hsla = rgb(project.color).into();
+    // While this project is being renamed, the name slot holds the inline
+    // editor instead of the name text. A double-click on the name opens
+    // it; the first click still selects the project (harmless here).
+    let name_slot: gpui::AnyElement = if view.editing_project == Some(id) {
+        project_rename_editor(
+            view.editor.as_ref().expect("editing implies an editor"),
+            id,
+            theme,
+            cx,
+        )
+    } else {
+        div()
+            .flex_1()
+            .min_w_0()
+            .truncate()
+            .text_sm()
+            .cursor_text()
+            .text_color(if active {
+                theme.text
+            } else {
+                theme.text_muted
+            })
+            .on_click(cx.listener(
+                move |this, click: &ClickEvent, window, cx| {
+                    if click.click_count() == 2 {
+                        cx.stop_propagation();
+                        this.begin_edit(id, window, cx);
+                    }
+                },
+            ))
+            .child(project.name.clone())
+            .into_any_element()
+    };
 
     div()
         .id(id)
@@ -449,19 +553,7 @@ fn project_row(view: &SidebarView, snapshot: &SidebarSnapshot, project: &Project
             this.set_hover(SidebarHover::Project(id), *hovered, cx);
         }))
         .child(project_dot(color))
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .truncate()
-                .text_sm()
-                .text_color(if active {
-                    theme.text
-                } else {
-                    theme.text_muted
-                })
-                .child(project.name.clone()),
-        )
+        .child(name_slot)
         .child(
             div()
                 .id(("project-delete", id))
@@ -494,6 +586,36 @@ fn project_row(view: &SidebarView, snapshot: &SidebarSnapshot, project: &Project
             })),
             move |el, phase| el.bg(theme.raised.opacity(phase.0.clamp(0.0, 1.0))),
         )
+}
+
+/// The inline rename editor shown in place of a project's name while it
+/// is being edited: an accent-tinted pill that fades in over
+/// `DURATION_FAST`. Clicking anywhere outside commits (capture-phase
+/// `on_mouse_down_out`), exactly as in the task list.
+fn project_rename_editor(
+    field: &Entity<TextField>,
+    id: ProjectId,
+    theme: Theme,
+    cx: &mut Context<SidebarView>,
+) -> gpui::AnyElement {
+    div()
+        .flex_1()
+        .min_w_0()
+        .rounded_md()
+        .bg(theme.accent_faint)
+        .px_2()
+        .on_mouse_down_out(cx.listener(
+            |this, _: &MouseDownEvent, _window, cx| this.commit_edit(cx),
+        ))
+        .with_animation(
+            ("project-rename-in", id),
+            Animation::new(theme::DURATION_FAST)
+                .with_easing(ease_out_quint())
+                .with_max_fps(theme::ANIMATION_FPS),
+            |el, delta| el.opacity(delta),
+        )
+        .child(field.clone())
+        .into_any_element()
 }
 
 fn new_project_row(view: &SidebarView, snapshot: &SidebarSnapshot, cx: &mut Context<SidebarView>) -> impl IntoElement {

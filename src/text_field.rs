@@ -142,6 +142,19 @@ impl TextField {
         cx.notify();
     }
 
+    /// Replaces the whole content and selects it all — used to seed an
+    /// inline rename editor, so the user can type over the old name or
+    /// collapse the selection with the arrow keys and edit in place.
+    pub fn set_text(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.content = text.into();
+        self.selected_range = 0..self.content.len();
+        self.selection_reversed = false;
+        self.marked_range = None;
+        self.is_selecting = false;
+        window.notify_text_selection_changed(&self.focus_handle);
+        cx.notify();
+    }
+
     fn cursor_offset(&self) -> usize {
         if self.selection_reversed {
             self.selected_range.start

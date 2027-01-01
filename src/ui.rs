@@ -186,6 +186,19 @@ impl Nimbus {
     }
 
     fn on_submit(&mut self, _: &SubmitTask, window: &mut Window, cx: &mut Context<Self>) {
+        // A focused inline rename editor captures Enter first.
+        if self.list.read(cx).editor_is_focused(window, cx) {
+            let list = self.list.clone();
+            list.update(cx, |list, cx| list.commit_edit(cx));
+            window.focus(&self.input.focus_handle(cx), cx);
+            return;
+        }
+        if self.sidebar.read(cx).editor_is_focused(window, cx) {
+            let sidebar = self.sidebar.clone();
+            sidebar.update(cx, |sidebar, cx| sidebar.commit_edit(cx));
+            window.focus(&self.input.focus_handle(cx), cx);
+            return;
+        }
         // Only the composer submits; Enter inside the search box is ignored.
         if self.input.read(cx).is_focused(window) {
             self.submit(window, cx);
@@ -193,6 +206,22 @@ impl Nimbus {
     }
 
     fn on_clear(&mut self, _: &ClearInput, window: &mut Window, cx: &mut Context<Self>) {
+        // Esc cancels a focused inline rename first — it is the most
+        // local edit in progress.
+        if self.list.read(cx).editor_is_focused(window, cx) {
+            let list = self.list.clone();
+            list.update(cx, |list, cx| list.cancel_edit(cx));
+            window.focus(&self.input.focus_handle(cx), cx);
+            cx.notify();
+            return;
+        }
+        if self.sidebar.read(cx).editor_is_focused(window, cx) {
+            let sidebar = self.sidebar.clone();
+            sidebar.update(cx, |sidebar, cx| sidebar.cancel_edit(cx));
+            window.focus(&self.input.focus_handle(cx), cx);
+            cx.notify();
+            return;
+        }
         // Esc leaves focus mode first; the composer/search are not even
         // visible while focusing.
         if self.focus.is_some() {
@@ -243,6 +272,20 @@ impl Nimbus {
         let id = self.store.add_project(&name);
         self.scope = Scope::Project(id);
         self.persist(cx);
+    }
+
+    /// Applies an inline rename coming from the task list.
+    pub(crate) fn rename_task(&mut self, id: TaskId, title: &str, cx: &mut Context<Self>) {
+        if self.store.rename_task(id, title) {
+            self.persist(cx);
+        }
+    }
+
+    /// Applies an inline rename coming from the sidebar.
+    pub(crate) fn rename_project(&mut self, id: ProjectId, name: &str, cx: &mut Context<Self>) {
+        if self.store.rename_project(id, name) {
+            self.persist(cx);
+        }
     }
 
     fn on_undo(&mut self, _: &Undo, window: &mut Window, cx: &mut Context<Self>) {

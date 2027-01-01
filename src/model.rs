@@ -609,6 +609,23 @@ impl Store {
         }
     }
 
+    /// Renames a task. The new title is trimmed; an empty or unchanged
+    /// title leaves the task untouched and returns `false`, so an inline
+    /// editor left blank simply reverts.
+    pub fn rename_task(&mut self, id: TaskId, title: &str) -> bool {
+        let title = title.trim();
+        if title.is_empty() {
+            return false;
+        }
+        match self.tasks.iter_mut().find(|task| task.id == id) {
+            Some(task) if task.title != title => {
+                task.title = title.to_string();
+                true
+            }
+            _ => false,
+        }
+    }
+
     /// Removes every completed task and returns how many were removed.
     pub fn clear_completed(&mut self) -> usize {
         let before = self.tasks.len();
@@ -641,6 +658,22 @@ impl Store {
                 return candidate;
             }
             index += 1;
+        }
+    }
+
+    /// Renames a project. Trimmed; empty or unchanged names are rejected
+    /// (`false`) so a blank inline edit simply reverts.
+    pub fn rename_project(&mut self, id: ProjectId, name: &str) -> bool {
+        let name = name.trim();
+        if name.is_empty() {
+            return false;
+        }
+        match self.projects.iter_mut().find(|project| project.id == id) {
+            Some(project) if project.name != name => {
+                project.name = name.to_string();
+                true
+            }
+            _ => false,
         }
     }
 
@@ -982,6 +1015,28 @@ mod tests {
         );
         assert!(store.tasks[0].done, "the one-off task stayed completed");
         assert!(!store.tasks[1].done, "the recurring task is open again");
+    }
+
+    #[test]
+    fn rename_task_trims_and_rejects_empty() {
+        let mut store = test_store(vec![make_task(1, None, None)]);
+        assert!(store.rename_task(1, "  Renamed  "));
+        assert_eq!(store.tasks[0].title, "Renamed");
+        assert!(!store.rename_task(1, "Renamed"), "unchanged title is a no-op");
+        assert!(!store.rename_task(1, "   "), "blank reverts");
+        assert_eq!(store.tasks[0].title, "Renamed");
+        assert!(!store.rename_task(99, "Ghost"), "unknown id is a no-op");
+    }
+
+    #[test]
+    fn rename_project_trims_and_rejects_empty() {
+        let mut store = test_store(Vec::new());
+        let id = store.add_project("Alpha");
+        assert!(store.rename_project(id, "  Beta "));
+        assert_eq!(store.projects[0].name, "Beta");
+        assert!(!store.rename_project(id, "Beta"), "unchanged name is a no-op");
+        assert!(!store.rename_project(id, "  "), "blank reverts");
+        assert_eq!(store.projects[0].name, "Beta");
     }
 }
 

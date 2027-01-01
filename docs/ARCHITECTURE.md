@@ -288,6 +288,30 @@ holds. The ring springs towards the tick fraction, which smooths the
 through the normal `toggle` path, so recurring tasks spawn their next
 occurrence as usual.
 
+### Renaming
+
+Double-clicking a task title (in the list) or a project name (in the
+sidebar) opens an inline editor in place: a `TextField` seeded with the
+current name and fully selected, shown as an accent-tinted pill that fades
+in over `theme::DURATION_FAST`. Enter commits (trimmed; empty reverts),
+Esc cancels, and clicking anywhere outside the editor commits it too —
+via capture-phase `on_mouse_down_out` on the editor pill, so the click
+that ends the edit still lands on its target. A render-time backstop
+commits an editor that lost focus without a click (e.g. Cmd+K stealing
+focus to search). The editor state lives in the owning child view
+(`ListView` / `SidebarView`); applying the new name goes through the
+parent (`Store::rename_task` / `rename_project` in `model.rs`).
+
+One deliberate quirk: a *single* click on a task title no longer toggles
+the task. The title swallows its clicks (`stop_propagation`) so the first
+click of a double-click cannot complete the task — for a recurring task
+that would also spawn the next occurrence before the editor even opens.
+The checkbox and the row padding around the title still toggle. Project
+names keep the old behaviour (first click selects, second opens the
+editor) since selecting is harmless there. Enter/Esc routing in the root
+view keys off `editor_is_focused`, so a stale unfocused editor never
+hijacks the composer or focus-mode shortcuts.
+
 ---
 
 ## Filtering pipeline

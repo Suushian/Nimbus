@@ -15,8 +15,8 @@
 use std::time::Instant;
 
 use gpui::{
-    Animation, AnimationExt as _, AnimationPhase, ClickEvent, Context, Entity, Render,
-    SpringAnimation, Window, div, ease_out_quint, prelude::*, px,
+    Animation, AnimationExt as _, AnimationPhase, App, ClickEvent, Context, Entity, Focusable,
+    MouseDownEvent, Render, SpringAnimation, Window, div, ease_out_quint, prelude::*, px,
 };
 
 use crate::{
@@ -26,6 +26,7 @@ use crate::{
     },
     icons,
     model::{self, Project, Scope, Task, TaskId, View},
+    text_field::TextField,
     theme::{self, Theme},
     ui::{FOCUS_DURATION, Nimbus},
 };
@@ -389,17 +390,28 @@ impl ListSnapshot {
 
 /// The task list as an independent view.
 ///
-/// Owns only the row-hover state. Mutations (toggle, priority, delete) are
-/// forwarded to the parent [`Nimbus`] entity, which remains the single owner
-/// of the store — this view never touches task data directly.
+/// Owns the row-hover state and the inline rename editor. Mutations
+/// (toggle, priority, delete, rename) are forwarded to the parent
+/// [`Nimbus`] entity, which remains the single owner of the store — this
+/// view never touches task data directly.
 pub struct ListView {
     parent: Entity<Nimbus>,
     hover: Option<TaskId>,
+    /// Task currently being renamed inline, if any.
+    editing: Option<TaskId>,
+    /// The inline editor for `editing`, kept alive across renders while
+    /// the user types.
+    editor: Option<Entity<TextField>>,
 }
 
 impl ListView {
     pub fn new(parent: Entity<Nimbus>, _cx: &mut Context<Self>) -> Self {
-        Self { parent, hover: None }
+        Self {
+            parent,
+            hover: None,
+            editing: None,
+            editor: None,
+        }
     }
 
     fn set_hover(&mut self, target: TaskId, hovered: bool, cx: &mut Context<Self>) {
@@ -415,10 +427,77 @@ impl ListView {
             cx.notify();
         }
     }
+
+    /// Whether the inline editor currently has keyboard focus. Enter/Esc
+    /// routing in the root view keys off this, so a stale editor (focus
+    /// stolen by a shortcut) never hijacks those keys.
+    pub fn editor_is_focused(&self, window: &Window, cx: &App) -> bool {
+        self.editor
+            .as_ref()
+            .is_some_and(|field| field.read(cx).is_focused(window))
+    }
+
+    /// Opens the inline editor on a task, seeded with its current title
+    /// (fully selected). An edit already in progress is committed first.
+    fn begin_edit(&mut self, id: TaskId, window: &mut Window, cx: &mut Context<ListView>) {
+        if self.editing == Some(id) {
+            return;
+        }
+        self.commit_edit(cx);
+        let parent = self.parent.read(cx);
+        let theme = parent.theme;
+        let title = parent
+            .store
+            .task(id)
+            .map(|task| task.title.clone())
+            .unwrap_or_default();
+        let field = cx.new(|cx| {
+            TextField::new(cx)
+                .with_placeholder("")
+                .with_font(px(14.0), px(20.0))
+                .with_colors(theme.text, theme.accent, theme.accent.opacity(0.35))
+        });
+        field.update(cx, |field, cx| field.set_text(&title, window, cx));
+        window.focus(&field.focus_handle(cx), cx);
+        self.editing = Some(id);
+        self.editor = Some(field);
+        cx.notify();
+    }
+
+    /// Applies the editor's text (trimmed; empty reverts) and closes it.
+    pub fn commit_edit(&mut self, cx: &mut Context<ListView>) {
+        let Some(id) = self.editing.take() else {
+            return;
+        };
+        let title = self
+            .editor
+            .take()
+            .map(|field| field.read(cx).content().to_string());
+        if let Some(title) = title {
+            let parent = self.parent.clone();
+            parent.update(cx, |nimbus, cx| nimbus.rename_task(id, &title, cx));
+        }
+        cx.notify();
+    }
+
+    /// Closes the editor without applying anything.
+    pub fn cancel_edit(&mut self, cx: &mut Context<ListView>) {
+        if self.editing.take().is_some() {
+            self.editor = None;
+            cx.notify();
+        }
+    }
 }
 
 impl Render for ListView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // Backstop blur-commit: mouse blur is handled at capture time by
+        // the editor's `on_mouse_down_out`, but a keyboard shortcut can
+        // steal focus without a click (e.g. Cmd+K opening search). An
+        // editor that exists but is no longer focused finishes its edit.
+        if self.editing.is_some() && !self.editor_is_focused(window, cx) {
+            self.commit_edit(cx);
+        }
         let snapshot = ListSnapshot::from_parent(self.parent.read(cx));
         list(self, &snapshot, cx)
     }
@@ -464,6 +543,18 @@ fn row(view: &ListView, snapshot: &ListSnapshot, task: &Task, cx: &mut Context<L
     let project = task
         .project
         .and_then(|pid| snapshot.projects.iter().find(|project| project.id == pid));
+    // While this row is being renamed, the title slot holds the inline
+    // editor instead of the title text.
+    let title_slot: gpui::AnyElement = if view.editing == Some(id) {
+        rename_editor(
+            view.editor.as_ref().expect("editing implies an editor"),
+            id,
+            theme,
+            cx,
+        )
+    } else {
+        task_title(id, task, theme, cx)
+    };
 
     div()
         .with_animation(
@@ -506,18 +597,7 @@ fn row(view: &ListView, snapshot: &ListSnapshot, task: &Task, cx: &mut Context<L
                         .flex_1()
                         .min_w_0()
                         .gap_0p5()
-                        .child(
-                            div()
-                                .truncate()
-                                .text_sm()
-                                .text_color(if task.done {
-                                    theme.text_faint
-                                } else {
-                                    theme.text
-                                })
-                                .when(task.done, |el| el.line_through())
-                                .child(task.title.clone()),
-                        )
+                        .child(title_slot)
                         .when_some(project, |el, project| {
                             el.child(
                                 div()
@@ -552,6 +632,70 @@ fn row(view: &ListView, snapshot: &ListSnapshot, task: &Task, cx: &mut Context<L
                     move |el, phase| el.bg(theme.panel_hi.opacity(phase.0.clamp(0.0, 1.0))),
                 ),
         )
+}
+
+/// The inline rename editor shown in place of a task's title while it is
+/// being edited: an accent-tinted pill that fades in over `DURATION_FAST`.
+/// Clicking anywhere outside it commits the rename (capture-phase
+/// `on_mouse_down_out`), so the edit finishes exactly where the user
+/// clicks next.
+fn rename_editor(
+    field: &Entity<TextField>,
+    id: TaskId,
+    theme: Theme,
+    cx: &mut Context<ListView>,
+) -> gpui::AnyElement {
+    div()
+        .flex_1()
+        .min_w_0()
+        .rounded_md()
+        .bg(theme.accent_faint)
+        .px_2()
+        .on_mouse_down_out(cx.listener(
+            |this, _: &MouseDownEvent, _window, cx| this.commit_edit(cx),
+        ))
+        .with_animation(
+            ("rename-in", id),
+            Animation::new(theme::DURATION_FAST)
+                .with_easing(ease_out_quint())
+                .with_max_fps(theme::ANIMATION_FPS),
+            |el, delta| el.opacity(delta),
+        )
+        .child(field.clone())
+        .into_any_element()
+}
+
+/// A task's title at rest. Single clicks are swallowed here (the row would
+/// toggle the task) so a double-click can open the inline editor without
+/// completing the task first — including not spawning a recurring
+/// successor. The checkbox and the row padding around the title still
+/// toggle.
+fn task_title(
+    id: TaskId,
+    task: &Task,
+    theme: Theme,
+    cx: &mut Context<ListView>,
+) -> gpui::AnyElement {
+    div()
+        .truncate()
+        .text_sm()
+        .cursor_text()
+        .text_color(if task.done {
+            theme.text_faint
+        } else {
+            theme.text
+        })
+        .when(task.done, |el| el.line_through())
+        .on_click(cx.listener(
+            move |this, click: &ClickEvent, window, cx| {
+                cx.stop_propagation();
+                if click.click_count() == 2 {
+                    this.begin_edit(id, window, cx);
+                }
+            },
+        ))
+        .child(task.title.clone())
+        .into_any_element()
 }
 
 fn priority_button(
