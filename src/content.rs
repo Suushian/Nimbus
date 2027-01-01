@@ -1085,7 +1085,7 @@ fn status_bar(nimbus: &Nimbus, cx: &mut Context<Nimbus>) -> impl IntoElement {
                             .on_click(cx.listener(|this, _: &ClickEvent, window: &mut Window, cx: &mut Context<Nimbus>| {
                                 this.undo_last(window, cx);
                             }))
-                            .child(icons::undo(theme.accent_text, 11.0))
+                            .child(icons::undo(theme.accent_text, 12.0))
                             .child("Undo"),
                     )
                 }),
@@ -1110,7 +1110,7 @@ fn status_bar(nimbus: &Nimbus, cx: &mut Context<Nimbus>) -> impl IntoElement {
                             this.open_settings(cx);
                         }))
                         .tooltip(label_tooltip("Settings (Ctrl+,)", theme))
-                        .child(icons::sliders(theme.text_muted, 13.0)),
+                        .child(icons::sliders(theme.text_muted, 14.0)),
                 )
                 .child(
                     div()
@@ -1137,7 +1137,7 @@ fn status_bar(nimbus: &Nimbus, cx: &mut Context<Nimbus>) -> impl IntoElement {
                             ),
                             theme,
                         ))
-                        .child(icons::calendar(theme.text_faint, 12.0))
+                        .child(icons::calendar(theme.text_faint, 13.0))
                         .child(nimbus.store.date_format().label()),
                 )
                 .child(
@@ -1161,7 +1161,7 @@ fn status_bar(nimbus: &Nimbus, cx: &mut Context<Nimbus>) -> impl IntoElement {
                             format!("Sort: {} — click to cycle", nimbus.sort.label()),
                             theme,
                         ))
-                        .child(icons::sort(theme.text_faint, 12.0))
+                        .child(icons::sort(theme.text_faint, 13.0))
                         .child(nimbus.sort.label()),
                 )
                 .child(

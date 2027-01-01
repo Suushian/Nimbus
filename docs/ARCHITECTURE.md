@@ -429,6 +429,17 @@ result with the element's own `text_color`. So:
 
 `icons::icon` applies the caller's colour for exactly this reason.
 
+Stroke weight is optically sized (`icons::stroke_for`): the rendered
+weight grows with the glyph (floored at 1.25px, capped at 2.75px) instead
+of holding every size at one constant 2.1px. A constant weight reads well
+at 44px empty-state sizes but closes up the counters of an 11px glyph —
+the sliders knob's hole, an arrowhead's notch — into blobs (the status-bar
+settings icon was the worst offender). The glyphs that stayed busy at
+small sizes were also redrawn: bigger sliders knobs with wider track
+breaks, a corner-up-left undo arrow instead of the full circular ↩, a
+crosshair with a smaller ring and longer ticks, and calendar tabs given
+more air above the body.
+
 One consequence: a hover style on a wrapper can never re-tint a glyph
 inside it. The window-control buttons therefore track hover in
 `Nimbus::window_hover` and rebuild their glyphs in the hover colour — white
