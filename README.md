@@ -54,9 +54,9 @@ Tasks can carry a due date, shown as a badge tinted by urgency — red when
 overdue, sky-blue today, amber within three days, grey beyond. A new task
 created from **Today** inherits today's date; from **Upcoming**, tomorrow's.
 
-Dates can be shown in the **Persian (Jalali) calendar** — the default — with
-Persian month/weekday names and digits («امروز»، «فردا»، «۱۰ دی ۱۴۰۵»). Toggle
-between **خورشیدی** and **Gregorian** with the calendar button in the status
+Dates can be shown in the **Shamsi (Jalali) calendar** — the default — with
+English labels throughout (`Today`, `Tomorrow`, `10 Dey 1405`). Toggle
+between **Shamsi** and **Gregorian** with the calendar button in the status
 bar; the choice persists. Storage is always Gregorian epoch days, so the
 toggle is display-only.
 

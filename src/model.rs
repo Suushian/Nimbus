@@ -77,11 +77,10 @@ impl DateFormat {
         }
     }
 
-    /// Short label for the status-bar toggle, in the language the dates
-    /// themselves will be shown in.
+    /// Short label for the status-bar toggle and settings.
     pub fn label(self) -> &'static str {
         match self {
-            DateFormat::Jalali => "خورشیدی",
+            DateFormat::Jalali => "Shamsi",
             DateFormat::Gregorian => "Gregorian",
         }
     }
@@ -155,33 +154,29 @@ impl DueDate {
     }
 
     /// The badge label in the chosen calendar: relative labels stay relative
-    /// («امروز»، «فردا»، «۲ روز پیش») and absolute dates switch calendars.
+    /// (`Today`, `Tomorrow`, `Overdue 2d`) and absolute dates switch
+    /// calendars (Shamsi month names are English transliterations).
     pub fn label_fmt(self, format: DateFormat) -> String {
         match format {
             DateFormat::Gregorian => self.label(),
-            DateFormat::Jalali => self.label_jalali(),
+            DateFormat::Jalali => self.label_shamsi(),
         }
     }
 
-    fn label_jalali(self) -> String {
+    fn label_shamsi(self) -> String {
         let delta = self.0 - today();
         match delta {
-            i64::MIN..=-2 => format!(
-                "{} روز پیش",
-                crate::jalali::persian_digits(&(-delta).to_string())
-            ),
-            -1 => "دیروز".to_string(),
-            0 => "امروز".to_string(),
-            1 => "فردا".to_string(),
-            2..=6 => {
-                crate::jalali::WEEKDAY_NAMES_FA[fa_weekday_index(self.0)].to_string()
-            }
+            i64::MIN..=-2 => format!("Overdue {}d", -delta),
+            -1 => "Yesterday".to_string(),
+            0 => "Today".to_string(),
+            1 => "Tomorrow".to_string(),
+            2..=6 => crate::jalali::WEEKDAY_SHORT_EN[fa_weekday_index(self.0)].to_string(),
             _ => {
                 let date = crate::jalali::from_epoch_days(self.0);
                 format!(
                     "{} {}",
-                    crate::jalali::persian_digits(&date.day.to_string()),
-                    crate::jalali::MONTH_NAMES_FA[(date.month - 1) as usize]
+                    date.day,
+                    crate::jalali::MONTH_NAMES_EN[(date.month - 1) as usize]
                 )
             }
         }
@@ -808,7 +803,7 @@ fn weekday(days: i64) -> u32 {
     (days + 4).rem_euclid(7) as u32
 }
 
-/// Index into `jalali::WEEKDAY_NAMES_FA`, whose week starts on Saturday:
+/// Index into `jalali::WEEKDAY_NAMES_EN`, whose week starts on Saturday:
 /// Saturday → 0, Sunday → 1, …, Friday → 6.
 fn fa_weekday_index(days: i64) -> usize {
     ((weekday(days) + 1) % 7) as usize
@@ -990,7 +985,7 @@ mod tests {
     }
 }
 
-/// Today's label in the chosen calendar, e.g. «سه‌شنبه، ۱۰ دی ۱۴۰۵».
+/// Today's label in the chosen calendar, e.g. `Thursday, 10 Dey 1405`.
 pub fn date_label_fmt(format: DateFormat) -> String {
     match format {
         DateFormat::Gregorian => date_label(),
@@ -998,11 +993,11 @@ pub fn date_label_fmt(format: DateFormat) -> String {
             let days = today();
             let date = crate::jalali::from_epoch_days(days);
             format!(
-                "{}، {} {} {}",
-                crate::jalali::WEEKDAY_NAMES_FA[fa_weekday_index(days)],
-                crate::jalali::persian_digits(&date.day.to_string()),
-                crate::jalali::MONTH_NAMES_FA[(date.month - 1) as usize],
-                crate::jalali::persian_digits(&date.year.to_string()),
+                "{}, {} {} {}",
+                crate::jalali::WEEKDAY_NAMES_EN[fa_weekday_index(days)],
+                date.day,
+                crate::jalali::MONTH_NAMES_EN[(date.month - 1) as usize],
+                date.year,
             )
         }
     }

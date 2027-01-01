@@ -250,8 +250,10 @@ Jalali. The status bar toggle flips it.
 Conversion lives in `jalali.rs`: the Borkowski algorithm (the one behind
 `jalaali-js`), exact for Jalaali years −61…3177, clamped instead of panicking
 outside that range. `DueDate::label_fmt` and `date_label_fmt` format badges
-and the header in the chosen calendar, including Persian digit rendering
-(«۱۰ دی ۱۴۰۵»). The conversion is covered by unit tests that run in CI
+and the header in the chosen calendar. The calendar is Shamsi but the
+labels are English (transliterated month names — `10 Dey 1405`, `Thursday,
+10 Dey 1405`); digits stay Latin. The conversion is covered by unit tests
+that run in CI
 (`cargo test`) — anchors for known Nowruz dates plus a full 1900–2100
 round-trip.
 

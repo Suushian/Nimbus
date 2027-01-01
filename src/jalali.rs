@@ -62,32 +62,36 @@ pub fn month_length(jy: i32, jm: u32) -> u32 {
     }
 }
 
-/// Persian month names, Farvardin (1) through Esfand (12).
-pub const MONTH_NAMES_FA: [&str; 12] = [
-    "فروردین", "اردیبهشت", "خرداد", "تیر", "مرداد", "شهریور", "مهر", "آبان", "آذر", "دی", "بهمن",
-    "اسفند",
+/// Month names in English transliteration, Farvardin (1) through Esfand
+/// (12). The calendar is Shamsi; the UI language stays English.
+pub const MONTH_NAMES_EN: [&str; 12] = [
+    "Farvardin",
+    "Ordibehesht",
+    "Khordad",
+    "Tir",
+    "Mordad",
+    "Shahrivar",
+    "Mehr",
+    "Aban",
+    "Azar",
+    "Dey",
+    "Bahman",
+    "Esfand",
 ];
 
-/// Persian weekday names, Saturday (the week start) through Friday.
-pub const WEEKDAY_NAMES_FA: [&str; 7] = [
-    "شنبه",
-    "یکشنبه",
-    "دوشنبه",
-    "سه\u{200c}شنبه",
-    "چهارشنبه",
-    "پنجشنبه",
-    "جمعه",
+/// Weekday names, Saturday (the Shamsi week start) through Friday.
+pub const WEEKDAY_NAMES_EN: [&str; 7] = [
+    "Saturday",
+    "Sunday",
+    "Monday",
+    "Tuesday",
+    "Wednesday",
+    "Thursday",
+    "Friday",
 ];
 
-/// Replaces ASCII digits with Eastern Arabic (Persian) digits: 1405 → ۱۴۰۵.
-pub fn persian_digits(text: &str) -> String {
-    text.chars()
-        .map(|c| match c.to_digit(10) {
-            Some(digit) => char::from_u32(0x06F0 + digit).unwrap_or(c),
-            None => c,
-        })
-        .collect()
-}
+/// Short weekday names for badges, same Saturday-first order.
+pub const WEEKDAY_SHORT_EN: [&str; 7] = ["Sat", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri"];
 
 // -- Borkowski algorithm ---------------------------------------------------
 //
@@ -288,12 +292,6 @@ mod tests {
         assert_eq!(month_length(1404, 12), 29);
         assert_eq!(month_length(1405, 1), 31);
         assert_eq!(month_length(1405, 7), 30);
-    }
-
-    #[test]
-    fn persian_digits_convert() {
-        assert_eq!(persian_digits("1405-10-10"), "۱۴۰۵-۱۰-۱۰");
-        assert_eq!(persian_digits("no digits"), "no digits");
     }
 
     #[test]
