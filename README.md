@@ -11,8 +11,8 @@ framework.
 
 The interface is built around the layered chrome that Obsidian and Notion use:
 an icon ribbon, a navigation sidebar and a document-style main pane. Deep
-neutral surfaces, one sky-blue accent, rounded corners and spring-driven
-motion throughout. No menus, no settings screens, no clutter — just your day.
+neutral surfaces, an accent colour of your choosing, rounded corners and
+spring-driven motion throughout. No clutter — just your day.
 
 ---
 
@@ -45,7 +45,8 @@ The ribbon indicator slides between them on a spring.
 
 File tasks into named projects, each with its own colour swatch and live count.
 Create one with <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>N</kbd> or the **New
-project** row; delete one by hovering it and clicking the cross. Deleting a
+project** row; rename one by double-clicking its name; delete one by hovering
+it and clicking the cross. Deleting a
 project moves its tasks back to the inbox rather than destroying them.
 
 ### Due dates
@@ -70,8 +71,9 @@ future). A small repeat glyph next to the due badge marks recurring tasks.
 
 ### Focus mode
 
-Hover an open task and click its crosshair button to focus on it for
-25 minutes: the main pane switches to a large timer ring with the remaining
+Hover an open task and click its crosshair button to focus on it for a
+session (25 minutes by default — 15 or 50 in Settings): the main pane
+switches to a large timer ring with the remaining
 time, and you can pause, resume, complete the task or stop. <kbd>Esc</kbd>
 leaves focus mode. Sessions are not persisted across restarts. The timer
 only wakes while a session runs, so idle CPU stays at zero.
@@ -88,7 +90,29 @@ Cycle the list order with <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd> or the
 sort control in the status bar: **Manual**, **Priority** or **Due date**.
 Completed tasks always sink to the bottom whichever order is active.
 
+### Settings & themes
+
+The gear button in the status bar (or <kbd>Ctrl</kbd>+<kbd>,</kbd>) opens a
+settings panel that springs in over the app. Everything applies — and saves —
+immediately:
+
+- **Theme** — Dark or Light.
+- **Accent** — Sky, Indigo, Violet, Rose, Amber or Emerald.
+- **Default calendar** — Shamsi or Gregorian.
+- **Focus session** — 15, 25 or 50 minutes.
+- **Film grain** — the analog noise overlay, on or off.
+- **Start with Windows** — launch Nimbus at sign-in.
+
+Preferences are stored in the same `tasks.json` as your tasks, so they
+survive restarts and old files keep loading with the original defaults.
+
 ### Everything else
+
+- **Renaming** — double-click any task title or project name to edit it in
+  place. <kbd>Enter</kbd> saves, <kbd>Esc</kbd> cancels, clicking away saves
+  too. (Single-clicking a task title no longer completes it — the checkbox
+  does that — so the first click of a double-click can't accidentally tick
+  a task off.)
 
 - **Persistence** — tasks, projects and counters are written to
   `%APPDATA%\Nimbus\tasks.json` on every mutation, so the app can be closed at
@@ -106,7 +130,8 @@ Completed tasks always sink to the bottom whichever order is active.
 | Shortcut | Action |
 | --- | --- |
 | <kbd>Enter</kbd> | Add the task in the composer |
-| <kbd>Esc</kbd> | Clear the focused field; leave focus mode |
+| <kbd>Esc</kbd> | Close settings; cancel a rename; clear the focused field; leave focus mode |
+| <kbd>Ctrl</kbd>+<kbd>,</kbd> | Open settings |
 | <kbd>Ctrl</kbd>+<kbd>N</kbd> | Focus the composer |
 | <kbd>Ctrl</kbd>+<kbd>K</kbd> | Focus search |
 | <kbd>Ctrl</kbd>+<kbd>B</kbd> | Toggle the sidebar |
@@ -125,6 +150,10 @@ arrows to select, <kbd>Ctrl</kbd>+<kbd>A</kbd>/<kbd>C</kbd>/<kbd>V</kbd>/<kbd>X<
 
 ### Palette
 
+The table lists the dark theme with the default Sky accent. The light theme
+mirrors it with near-opaque light surfaces, and every accent preset swaps
+the accent tokens throughout.
+
 | Token | Value | Role |
 | --- | --- | --- |
 | Canvas | `#0B0D11` @ 14% | Window backdrop — deliberately thin |
@@ -141,7 +170,7 @@ arrows to select, <kbd>Ctrl</kbd>+<kbd>A</kbd>/<kbd>C</kbd>/<kbd>V</kbd>/<kbd>X<
 | Text | `#E7EAF0` | Primary |
 | Muted text | `#98A2B0` | Secondary |
 | Faint text | `#75808E` | Tertiary labels — tuned to ≥ 4.5:1 on every surface |
-| Accent | `#38BDF8` | Sky blue — the only accent |
+| Accent | `#38BDF8` | Sky blue by default — one of six presets (Settings) |
 | Success | `#4ADE80` | Completion, "all clear" |
 | Danger | `#F87171` | Overdue, delete |
 | Danger (deep) | `#DC2626` | Window close-button hover — white on it is ~4.8:1 |
