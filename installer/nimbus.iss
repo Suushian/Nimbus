@@ -4,7 +4,7 @@
 ; CI passes the Cargo.toml version automatically.
 
 #ifndef MyAppVersion
-  #define MyAppVersion "0.6.0"
+  #define MyAppVersion "0.6.1"
 #endif
 
 #define MyAppName "Nimbus"
