@@ -7,6 +7,7 @@
 mod components;
 mod content;
 mod icons;
+mod jalali;
 mod model;
 mod sidebar;
 mod text_field;

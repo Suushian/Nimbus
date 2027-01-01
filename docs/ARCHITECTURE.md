@@ -20,6 +20,7 @@ ui.rs  (Nimbus — the root view and the only owner of state)
         └── text_field.rs   the only custom Element in the app
               │
               ├── model.rs    Task / Project / View / Scope / Sort / Store
+              ├── jalali.rs   Jalaali (Persian) calendar conversion for display
               ├── theme.rs    palette, springs, metrics
               ├── icons.rs    inline SVG glyphs (monochrome masks)
               └── win32.rs    local date, build number, Mica capability check
@@ -237,6 +238,22 @@ where closing the app loses work.
 converts it with Hinnant's `days_from_civil`. This avoids pulling in a
 timezone crate for one function call, and means the date rolls over at the
 user's midnight rather than UTC's. Off Windows it falls back to UTC.
+
+### Two calendars, one storage
+
+Due dates are stored as Gregorian epoch days and always will be — the file
+format never changes for a display preference. `model::DateFormat`
+(`Jalali` by default, `Gregorian` otherwise) is persisted in the store file
+with a serde default, so files written before the setting existed load as
+Jalali. The status bar toggle flips it.
+
+Conversion lives in `jalali.rs`: the Borkowski algorithm (the one behind
+`jalaali-js`), exact for Jalaali years −61…3177, clamped instead of panicking
+outside that range. `DueDate::label_fmt` and `date_label_fmt` format badges
+and the header in the chosen calendar, including Persian digit rendering
+(«۱۰ دی ۱۴۰۵»). The conversion is covered by unit tests that run in CI
+(`cargo test`) — anchors for known Nowruz dates plus a full 1900–2100
+round-trip.
 
 ---
 

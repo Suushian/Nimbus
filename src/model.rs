@@ -55,6 +55,38 @@ impl Priority {
     }
 }
 
+/// Which calendar due dates are displayed in. Storage is always Gregorian
+/// epoch days; this only changes formatting (see `crate::jalali`).
+///
+/// `Jalali` is the default because Persian dates were requested as a
+/// first-class display mode; the status bar toggle flips it and the choice
+/// persists in the store file.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DateFormat {
+    #[default]
+    Jalali,
+    Gregorian,
+}
+
+impl DateFormat {
+    pub fn other(self) -> Self {
+        match self {
+            DateFormat::Jalali => DateFormat::Gregorian,
+            DateFormat::Gregorian => DateFormat::Jalali,
+        }
+    }
+
+    /// Short label for the status-bar toggle, in the language the dates
+    /// themselves will be shown in.
+    pub fn label(self) -> &'static str {
+        match self {
+            DateFormat::Jalali => "خورشیدی",
+            DateFormat::Gregorian => "Gregorian",
+        }
+    }
+}
+
 /// How close a due date is, which drives its colour.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Urgency {
@@ -118,6 +150,39 @@ impl DueDate {
             _ => {
                 let (_year, month, day) = civil_from_days(self.0);
                 format!("{} {}", day, MONTHS_SHORT[(month - 1) as usize])
+            }
+        }
+    }
+
+    /// The badge label in the chosen calendar: relative labels stay relative
+    /// («امروز»، «فردا»، «۲ روز پیش») and absolute dates switch calendars.
+    pub fn label_fmt(self, format: DateFormat) -> String {
+        match format {
+            DateFormat::Gregorian => self.label(),
+            DateFormat::Jalali => self.label_jalali(),
+        }
+    }
+
+    fn label_jalali(self) -> String {
+        let delta = self.0 - today();
+        match delta {
+            i64::MIN..=-2 => format!(
+                "{} روز پیش",
+                crate::jalali::persian_digits(&(-delta).to_string())
+            ),
+            -1 => "دیروز".to_string(),
+            0 => "امروز".to_string(),
+            1 => "فردا".to_string(),
+            2..=6 => {
+                crate::jalali::WEEKDAY_NAMES_FA[fa_weekday_index(self.0)].to_string()
+            }
+            _ => {
+                let date = crate::jalali::from_epoch_days(self.0);
+                format!(
+                    "{} {}",
+                    crate::jalali::persian_digits(&date.day.to_string()),
+                    crate::jalali::MONTH_NAMES_FA[(date.month - 1) as usize]
+                )
             }
         }
     }
@@ -240,6 +305,10 @@ struct StoreFile {
     projects: Vec<Project>,
     next_task_id: TaskId,
     next_project_id: ProjectId,
+    /// Display calendar for dates. `#[serde(default)]` keeps files written
+    /// before the setting existed loadable (they get the Jalali default).
+    #[serde(default)]
+    date_format: DateFormat,
 }
 
 /// In-memory task list with JSON persistence.
@@ -248,6 +317,7 @@ pub struct Store {
     projects: Vec<Project>,
     next_task_id: TaskId,
     next_project_id: ProjectId,
+    date_format: DateFormat,
     path: PathBuf,
 }
 
@@ -267,6 +337,7 @@ impl Store {
                 projects: file.projects,
                 next_task_id: file.next_task_id,
                 next_project_id: file.next_project_id,
+                date_format: file.date_format,
                 path,
             },
             None => {
@@ -275,6 +346,7 @@ impl Store {
                     projects: Vec::new(),
                     next_task_id: 1,
                     next_project_id: 1,
+                    date_format: DateFormat::default(),
                     path,
                 };
                 store.seed();
@@ -331,6 +403,7 @@ impl Store {
             projects: self.projects.clone(),
             next_task_id: self.next_task_id,
             next_project_id: self.next_project_id,
+            date_format: self.date_format,
         };
         let Ok(json) = serde_json::to_string_pretty(&file) else {
             return;
@@ -339,6 +412,18 @@ impl Store {
             let _ = std::fs::create_dir_all(parent);
         }
         let _ = std::fs::write(&self.path, json);
+    }
+
+    // -- settings ----------------------------------------------------------
+
+    /// The calendar dates are displayed in (display-only; storage is
+    /// always Gregorian epoch days).
+    pub fn date_format(&self) -> DateFormat {
+        self.date_format
+    }
+
+    pub fn set_date_format(&mut self, format: DateFormat) {
+        self.date_format = format;
     }
 
     // -- tasks -------------------------------------------------------------
@@ -599,6 +684,12 @@ fn weekday(days: i64) -> u32 {
     (days + 4).rem_euclid(7) as u32
 }
 
+/// Index into `jalali::WEEKDAY_NAMES_FA`, whose week starts on Saturday:
+/// Saturday → 0, Sunday → 1, …, Friday → 6.
+fn fa_weekday_index(days: i64) -> usize {
+    ((weekday(days) + 1) % 7) as usize
+}
+
 const WEEKDAYS: [&str; 7] = [
     "Sunday",
     "Monday",
@@ -640,4 +731,22 @@ pub fn date_label() -> String {
         day,
         MONTHS[(month - 1) as usize]
     )
+}
+
+/// Today's label in the chosen calendar, e.g. «سه‌شنبه، ۱۰ دی ۱۴۰۵».
+pub fn date_label_fmt(format: DateFormat) -> String {
+    match format {
+        DateFormat::Gregorian => date_label(),
+        DateFormat::Jalali => {
+            let days = today();
+            let date = crate::jalali::from_epoch_days(days);
+            format!(
+                "{}، {} {} {}",
+                crate::jalali::WEEKDAY_NAMES_FA[fa_weekday_index(days)],
+                crate::jalali::persian_digits(&date.day.to_string()),
+                crate::jalali::MONTH_NAMES_FA[(date.month - 1) as usize],
+                crate::jalali::persian_digits(&date.year.to_string()),
+            )
+        }
+    }
 }

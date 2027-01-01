@@ -34,11 +34,11 @@ jobs:
         with:
           shared-key: nimbus-windows
 
-      - name: cargo check
+      - name: cargo check + test
         shell: bash
         run: |
           set -o pipefail
-          cargo check --locked --all-targets 2>&1 | tee check-output.txt
+          { cargo check --locked --all-targets && cargo test --locked; } 2>&1 | tee check-output.txt
 
       - name: cargo build --release
         shell: bash

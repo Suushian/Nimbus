@@ -12,7 +12,7 @@ use gpui::{
 
 use crate::{
     icons,
-    model::{DueDate, Priority, Urgency},
+    model::{DateFormat, DueDate, Priority, Urgency},
     theme::{self, Theme},
 };
 
@@ -191,7 +191,7 @@ pub fn project_dot(color: gpui::Hsla) -> impl IntoElement {
 }
 
 /// Due-date label with a clock glyph, tinted by how close the date is.
-pub fn due_badge(due: DueDate, theme: Theme) -> impl IntoElement {
+pub fn due_badge(due: DueDate, format: DateFormat, theme: Theme) -> impl IntoElement {
     let color = match due.urgency() {
         Urgency::Overdue => theme.danger,
         Urgency::Today => theme.accent,
@@ -206,7 +206,7 @@ pub fn due_badge(due: DueDate, theme: Theme) -> impl IntoElement {
         .text_xs()
         .text_color(color)
         .child(icons::clock(color, 12.0))
-        .child(due.label())
+        .child(due.label_fmt(format))
 }
 
 /// A small uppercase section heading, Notion-style.

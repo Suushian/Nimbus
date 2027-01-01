@@ -102,7 +102,10 @@ fn header(nimbus: &Nimbus) -> impl IntoElement {
                         .child(if all_clear {
                             format!("All clear — {done} of {total} done")
                         } else {
-                            format!("{} · {done} of {total} done", model::date_label())
+                            format!(
+                                "{} · {done} of {total} done",
+                                model::date_label_fmt(nimbus.store.date_format())
+                            )
                         }),
                 ),
         )
@@ -145,7 +148,7 @@ fn composer(nimbus: &Nimbus, window: &mut Window, cx: &mut Context<Nimbus>) -> i
                     .text_xs()
                     .text_color(theme.accent)
                     .child(icons::clock(theme.accent, 11.0))
-                    .child(due.label()),
+                    .child(due.label_fmt(nimbus.store.date_format())),
             )
         })
         .child(add_button(nimbus, has_text, cx))
@@ -215,6 +218,7 @@ struct ListSnapshot {
     theme: Theme,
     scope: Scope,
     query: String,
+    date_format: model::DateFormat,
     tasks: Vec<Task>,
     projects: Vec<Project>,
 }
@@ -225,6 +229,7 @@ impl ListSnapshot {
             theme: parent.theme,
             scope: parent.scope,
             query: parent.query.clone(),
+            date_format: parent.store.date_format(),
             tasks: parent.store.visible(parent.scope, parent.sort, &parent.query),
             projects: parent.store.projects().to_vec(),
         }
@@ -375,7 +380,9 @@ fn row(view: &ListView, snapshot: &ListSnapshot, task: &Task, cx: &mut Context<L
                             )
                         }),
                 )
-                .when_some(task.due, |el, due| el.child(due_badge(due, theme)))
+                .when_some(task.due, |el, due| {
+                    el.child(due_badge(due, snapshot.date_format, theme))
+                })
                 .child(priority_button(id, task.priority, theme, cx))
                 .child(delete_button(id, hovered, theme, cx))
                 .with_spring(
@@ -561,6 +568,27 @@ fn status_bar(nimbus: &Nimbus, cx: &mut Context<Nimbus>) -> impl IntoElement {
                 .flex()
                 .items_center()
                 .gap_3()
+                .child(
+                    div()
+                        .id("date-format")
+                        .flex()
+                        .items_center()
+                        .gap_1p5()
+                        .px_1p5()
+                        .h(px(20.0))
+                        .rounded_sm()
+                        .cursor_pointer()
+                        .text_xs()
+                        .text_color(theme.text_muted)
+                        .hover(|style| style.bg(theme.raised))
+                        .on_click(cx.listener(|this, _: &ClickEvent, _: &mut Window, cx: &mut Context<Nimbus>| {
+                            let next = this.store.date_format().other();
+                            this.store.set_date_format(next);
+                            this.persist(cx);
+                        }))
+                        .child(icons::calendar(theme.text_faint, 12.0))
+                        .child(nimbus.store.date_format().label()),
+                )
                 .child(
                     div()
                         .id("sort")
