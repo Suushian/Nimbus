@@ -255,6 +255,19 @@ and the header in the chosen calendar, including Persian digit rendering
 (`cargo test`) — anchors for known Nowruz dates plus a full 1900–2100
 round-trip.
 
+### Recurring tasks
+
+`Task.recurrence` (`Daily` / `Weekly` / `Monthly`, serde-defaulted to `None`
+for old files) is cycled by the row's repeat button:
+`off → Daily → Weekly → Monthly → off`. Completing a recurring task in
+`Store::toggle` keeps the finished instance (it still counts for "completed
+today" and shows in Done) and appends the next occurrence — a clone with a
+fresh id, `done = false`, and the due date advanced one period at a time
+until it is in the future, so completing an overdue recurring task late
+respawns it in the future rather than instantly overdue. Un-completing a
+task never removes a spawned occurrence. Monthly advancement clamps the day
+to the target month's length (Jan 31 → Feb 28/29).
+
 ---
 
 ## Filtering pipeline

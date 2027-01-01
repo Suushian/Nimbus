@@ -221,6 +221,11 @@ impl Nimbus {
         self.persist(cx);
     }
 
+    pub(crate) fn cycle_recurrence(&mut self, id: TaskId, _: &mut Window, cx: &mut Context<Self>) {
+        self.store.cycle_recurrence(id);
+        self.persist(cx);
+    }
+
     pub(crate) fn remove_project(
         &mut self,
         id: ProjectId,

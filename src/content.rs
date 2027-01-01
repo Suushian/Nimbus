@@ -381,8 +381,14 @@ fn row(view: &ListView, snapshot: &ListSnapshot, task: &Task, cx: &mut Context<L
                         }),
                 )
                 .when_some(task.due, |el, due| {
-                    el.child(due_badge(due, snapshot.date_format, theme))
+                    el.child(due_badge(
+                        due,
+                        snapshot.date_format,
+                        task.recurrence,
+                        theme,
+                    ))
                 })
+                .child(repeat_button(id, task.recurrence, hovered, theme, cx))
                 .child(priority_button(id, task.priority, theme, cx))
                 .child(delete_button(id, hovered, theme, cx))
                 .with_spring(
@@ -415,6 +421,39 @@ fn priority_button(
             parent.update(cx, |nimbus, cx| nimbus.cycle_priority(id, window, cx));
         }))
         .child(priority_dot(priority, theme))
+}
+
+/// Cycles the repetition rule (off → Daily → Weekly → Monthly). Faded out
+/// for one-off tasks until the row is hovered; always visible while a rule
+/// is set so the state can be changed back.
+fn repeat_button(
+    id: TaskId,
+    recurrence: Option<model::Recurrence>,
+    hovered: bool,
+    theme: Theme,
+    cx: &mut Context<ListView>,
+) -> impl IntoElement {
+    let active = recurrence.is_some();
+    let color = if active { theme.accent } else { theme.text_muted };
+
+    div()
+        .id(("repeat", id))
+        .flex()
+        .items_center()
+        .justify_center()
+        .size(px(26.0))
+        .rounded_md()
+        .cursor_pointer()
+        .opacity(if hovered || active { 1.0 } else { 0.0 })
+        .hover(|style| style.bg(theme.raised))
+        .on_click(cx.listener(move |this, _: &ClickEvent, window: &mut Window, cx: &mut Context<ListView>| {
+            cx.stop_propagation();
+            if this.hover == Some(id) || active {
+                let parent = this.parent.clone();
+                parent.update(cx, |nimbus, cx| nimbus.cycle_recurrence(id, window, cx));
+            }
+        }))
+        .child(icons::repeat(color, 13.0))
 }
 
 fn delete_button(

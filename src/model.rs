@@ -188,6 +188,72 @@ impl DueDate {
     }
 }
 
+/// How a task repeats. Completing a recurring task leaves the finished
+/// instance in Done and spawns the next occurrence (see `Store::toggle`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Recurrence {
+    Daily,
+    Weekly,
+    Monthly,
+}
+
+impl Recurrence {
+    pub const ALL: [Recurrence; 3] = [Recurrence::Daily, Recurrence::Weekly, Recurrence::Monthly];
+
+    /// Next step in the cycle, `None` after `Monthly` (the row button cycles
+    /// `off → Daily → Weekly → Monthly → off`).
+    pub fn cycled(self) -> Option<Self> {
+        match self {
+            Recurrence::Daily => Some(Recurrence::Weekly),
+            Recurrence::Weekly => Some(Recurrence::Monthly),
+            Recurrence::Monthly => None,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Recurrence::Daily => "Daily",
+            Recurrence::Weekly => "Weekly",
+            Recurrence::Monthly => "Monthly",
+        }
+    }
+
+    /// The due date one period after `due`. Monthly clamps the day to the
+    /// next month's length (Jan 31 → Feb 28/29).
+    pub fn advance(self, due: DueDate) -> DueDate {
+        match self {
+            Recurrence::Daily => DueDate(due.0 + 1),
+            Recurrence::Weekly => DueDate(due.0 + 7),
+            Recurrence::Monthly => {
+                let (year, month, day) = civil_from_days(due.0);
+                let (year, month) = if month == 12 {
+                    (year + 1, 1)
+                } else {
+                    (year, month + 1)
+                };
+                let day = day.min(days_in_month(year, month));
+                DueDate(days_from_civil(year, month, day))
+            }
+        }
+    }
+}
+
+/// Gregorian month length, leap-aware.
+fn days_in_month(year: i64, month: u32) -> u32 {
+    match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        _ => {
+            if (year % 4 == 0 && year % 100 != 0) || year % 400 == 0 {
+                29
+            } else {
+                28
+            }
+        }
+    }
+}
+
 /// A single task in the list.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Task {
@@ -199,6 +265,10 @@ pub struct Task {
     pub project: Option<ProjectId>,
     /// When the task is due, if at all.
     pub due: Option<DueDate>,
+    /// Repetition rule, or `None` for a one-off task. `#[serde(default)]`
+    /// keeps data files written before recurrence existed loadable.
+    #[serde(default)]
+    pub recurrence: Option<Recurrence>,
     pub created_at: i64,
     pub completed_at: Option<i64>,
 }
@@ -380,6 +450,7 @@ impl Store {
                 priority,
                 project,
                 due: due.map(|offset| DueDate(today() + offset)),
+                recurrence: None,
                 created_at: now - index as i64 * 60,
                 completed_at: if done { Some(now) } else { None },
             });
@@ -444,16 +515,55 @@ impl Store {
             priority: Priority::None,
             project,
             due,
+            recurrence: None,
             created_at: now(),
             completed_at: None,
         });
         id
     }
 
+    /// Flips a task's done state. Completing a recurring task also spawns
+    /// its next occurrence: the finished instance stays in Done (with its
+    /// completion timestamp, for the daily summary), and a fresh copy —
+    /// same title, project, priority and rule — is appended with the due
+    /// date advanced one period at a time until it lands in the future, so
+    /// an overdue recurring task completed late does not instantly respawn
+    /// overdue. Un-completing a task never removes a spawned occurrence.
     pub fn toggle(&mut self, id: TaskId) {
-        if let Some(task) = self.tasks.iter_mut().find(|task| task.id == id) {
+        let Some(index) = self.tasks.iter().position(|task| task.id == id) else {
+            return;
+        };
+
+        // Flip first, clone second: the clone (if this completion spawns a
+        // successor) must not hold a borrow on `self.tasks` while we push.
+        let spawned_source = {
+            let task = &mut self.tasks[index];
             task.done = !task.done;
             task.completed_at = if task.done { Some(now()) } else { None };
+            if task.done && task.recurrence.is_some() {
+                Some(task.clone())
+            } else {
+                None
+            }
+        };
+
+        if let Some(mut next) = spawned_source {
+            let recurrence = next.recurrence.expect("checked above");
+            let today = today();
+            let mut due = next.due.unwrap_or_else(DueDate::today);
+            loop {
+                due = recurrence.advance(due);
+                if due.0 > today {
+                    break;
+                }
+            }
+            next.id = self.next_task_id;
+            self.next_task_id += 1;
+            next.done = false;
+            next.completed_at = None;
+            next.created_at = now();
+            next.due = Some(due);
+            self.tasks.push(next);
         }
     }
 
@@ -479,6 +589,16 @@ impl Store {
     pub fn cycle_priority(&mut self, id: TaskId) {
         if let Some(task) = self.tasks.iter_mut().find(|task| task.id == id) {
             task.priority = task.priority.next();
+        }
+    }
+
+    /// Cycles the repetition rule: `off → Daily → Weekly → Monthly → off`.
+    pub fn cycle_recurrence(&mut self, id: TaskId) {
+        if let Some(task) = self.tasks.iter_mut().find(|task| task.id == id) {
+            task.recurrence = match task.recurrence {
+                None => Some(Recurrence::Daily),
+                Some(recurrence) => recurrence.cycled(),
+            };
         }
     }
 
@@ -731,6 +851,139 @@ pub fn date_label() -> String {
         day,
         MONTHS[(month - 1) as usize]
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn due_on(year: i64, month: u32, day: u32) -> DueDate {
+        DueDate(days_from_civil(year, month, day))
+    }
+
+    fn make_task(id: TaskId, due: Option<DueDate>, recurrence: Option<Recurrence>) -> Task {
+        Task {
+            id,
+            title: "Task".to_string(),
+            done: false,
+            priority: Priority::None,
+            project: None,
+            due,
+            recurrence,
+            created_at: id as i64,
+            completed_at: None,
+        }
+    }
+
+    fn test_store(tasks: Vec<Task>) -> Store {
+        let next_task_id = tasks.iter().map(|task| task.id).max().unwrap_or(0) + 1;
+        Store {
+            tasks,
+            projects: Vec::new(),
+            next_task_id,
+            next_project_id: 1,
+            date_format: DateFormat::default(),
+            path: PathBuf::new(),
+        }
+    }
+
+    #[test]
+    fn recurrence_advances_by_period() {
+        let jan_31 = due_on(2024, 1, 31);
+        assert_eq!(
+            Recurrence::Daily.advance(jan_31),
+            due_on(2024, 2, 1),
+            "daily rolls into the next month"
+        );
+        assert_eq!(
+            Recurrence::Weekly.advance(jan_31),
+            due_on(2024, 2, 7),
+            "weekly adds seven days"
+        );
+        assert_eq!(
+            Recurrence::Monthly.advance(jan_31),
+            due_on(2024, 2, 29),
+            "monthly clamps Jan 31 to Feb 29 in a leap year"
+        );
+        assert_eq!(
+            Recurrence::Monthly.advance(due_on(2023, 1, 31)),
+            due_on(2023, 2, 28),
+            "monthly clamps Jan 31 to Feb 28 in a common year"
+        );
+        assert_eq!(
+            Recurrence::Monthly.advance(due_on(2024, 12, 15)),
+            due_on(2025, 1, 15),
+            "monthly rolls December into January"
+        );
+    }
+
+    #[test]
+    fn cycle_recurrence_walks_the_full_ring() {
+        let mut store = test_store(vec![make_task(1, None, None)]);
+        for expected in [
+            Some(Recurrence::Daily),
+            Some(Recurrence::Weekly),
+            Some(Recurrence::Monthly),
+            None,
+        ] {
+            store.cycle_recurrence(1);
+            assert_eq!(store.tasks[0].recurrence, expected);
+        }
+    }
+
+    #[test]
+    fn completing_recurring_task_spawns_next_occurrence() {
+        let today = DueDate::today();
+        let mut store = test_store(vec![make_task(1, Some(today), Some(Recurrence::Daily))]);
+
+        store.toggle(1);
+
+        assert_eq!(store.tasks.len(), 2, "the next occurrence was spawned");
+        let finished = &store.tasks[0];
+        assert!(finished.done && finished.completed_at.is_some());
+        let next = &store.tasks[1];
+        assert!(!next.done && next.completed_at.is_none());
+        assert_eq!(next.recurrence, Some(Recurrence::Daily));
+        assert_eq!(next.due, Some(DueDate(today.0 + 1)));
+        assert_ne!(next.id, finished.id);
+    }
+
+    #[test]
+    fn overdue_recurring_task_respawns_in_the_future() {
+        let today = today();
+        let overdue = DueDate(today - 10);
+        let mut store = test_store(vec![make_task(1, Some(overdue), Some(Recurrence::Weekly))]);
+
+        store.toggle(1);
+
+        let next = &store.tasks[1];
+        let due = next.due.expect("spawned occurrence has a due date");
+        assert!(due.0 > today, "next occurrence must not be overdue");
+        assert!(due.0 <= today + 7, "and must be the soonest future slot");
+    }
+
+    #[test]
+    fn non_recurring_and_uncompleting_spawn_nothing() {
+        let mut store = test_store(vec![
+            make_task(1, Some(DueDate::today()), None),
+            make_task(2, Some(DueDate::today()), Some(Recurrence::Weekly)),
+        ]);
+
+        store.toggle(1);
+        assert_eq!(store.tasks.len(), 2, "one-off completion spawns nothing");
+
+        store.toggle(2);
+        assert_eq!(store.tasks.len(), 3, "recurring completion spawns one");
+
+        store.toggle(2);
+        assert_eq!(
+            store.tasks.len(),
+            3,
+            "un-completing does not spawn or remove occurrences"
+        );
+        assert!(store.tasks[0].done, "the one-off task stayed completed");
+        assert!(!store.tasks[1].done, "the recurring task is open again");
+    }
 }
 
 /// Today's label in the chosen calendar, e.g. «سه‌شنبه، ۱۰ دی ۱۴۰۵».

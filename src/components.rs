@@ -12,7 +12,7 @@ use gpui::{
 
 use crate::{
     icons,
-    model::{DateFormat, DueDate, Priority, Urgency},
+    model::{DateFormat, DueDate, Priority, Recurrence, Urgency},
     theme::{self, Theme},
 };
 
@@ -191,7 +191,12 @@ pub fn project_dot(color: gpui::Hsla) -> impl IntoElement {
 }
 
 /// Due-date label with a clock glyph, tinted by how close the date is.
-pub fn due_badge(due: DueDate, format: DateFormat, theme: Theme) -> impl IntoElement {
+pub fn due_badge(
+    due: DueDate,
+    format: DateFormat,
+    recurrence: Option<Recurrence>,
+    theme: Theme,
+) -> impl IntoElement {
     let color = match due.urgency() {
         Urgency::Overdue => theme.danger,
         Urgency::Today => theme.accent,
@@ -207,6 +212,9 @@ pub fn due_badge(due: DueDate, format: DateFormat, theme: Theme) -> impl IntoEle
         .text_color(color)
         .child(icons::clock(color, 12.0))
         .child(due.label_fmt(format))
+        .when(recurrence.is_some(), |el| {
+            el.child(icons::repeat(color, 11.0))
+        })
 }
 
 /// A small uppercase section heading, Notion-style.
