@@ -340,6 +340,7 @@ impl Theme {
             self.accent.opacity(0.35),
         )
     }
+}
 
 impl Default for Theme {
     fn default() -> Self {
