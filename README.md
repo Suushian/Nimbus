@@ -96,6 +96,11 @@ every push publishes a build under **Actions → latest run → Artifacts →
 
 ### Editing & organization
 
+- **Keyboard navigation** — <kbd>↑</kbd>/<kbd>↓</kbd> moves a cursor through
+  the task list (hovering or clicking syncs it), <kbd>Enter</kbd> renames the
+  selected task, <kbd>Ctrl</kbd>+<kbd>Enter</kbd> completes it and
+  <kbd>Delete</kbd> deletes it — no mouse needed. Icon-only buttons carry
+  tooltips, so every control explains itself on hover.
 - **Inline rename** — double-click any task or project name. <kbd>Enter</kbd> or clicking away saves, <kbd>Esc</kbd> cancels.
 - **Search** — <kbd>Ctrl</kbd>+<kbd>K</kbd> filters the current view live.
 - **Sorting** — Manual, Priority or Due date (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd>); completed tasks always sink to the bottom.
@@ -131,7 +136,7 @@ over the app. Everything applies — and saves — immediately:
 
 | Shortcut | Action |
 | --- | --- |
-| <kbd>Enter</kbd> | Add the task in the composer |
+| <kbd>Enter</kbd> | Add the task in the composer · rename the selected task when not typing |
 | <kbd>Esc</kbd> | Close settings · cancel a rename · clear the focused field · leave focus mode |
 | <kbd>Ctrl</kbd>, | Open settings |
 | <kbd>Ctrl</kbd>+<kbd>N</kbd> | Focus the composer |
@@ -140,12 +145,18 @@ over the app. Everything applies — and saves — immediately:
 | <kbd>Ctrl</kbd>+<kbd>1</kbd>–<kbd>4</kbd> | Inbox / Today / Upcoming / Done |
 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>N</kbd> | New project |
 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd> | Cycle sort order |
-| <kbd>Ctrl</kbd>+<kbd>Z</kbd> | Undo the last delete |
+| <kbd>↑</kbd> / <kbd>↓</kbd> | Move the task cursor |
+| <kbd>Ctrl</kbd>+<kbd>Enter</kbd> | Complete / uncomplete the selected task |
+| <kbd>Delete</kbd> | Delete the selected task (not while typing) |
+| <kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> | Undo / redo text while typing · undo the last task delete elsewhere |
 
 Inside any text field the usual editing keys work: arrows,
 <kbd>Shift</kbd>+arrows to select, <kbd>Ctrl</kbd>+<kbd>A</kbd>/<kbd>C</kbd>/<kbd>V</kbd>/<kbd>X</kbd>,
 <kbd>Home</kbd>/<kbd>End</kbd> — including the same glyph pop-in and gliding
-caret the whole app uses.
+caret the whole app uses. Word-wise editing works too:
+<kbd>Ctrl</kbd>+arrows jump by word, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+arrows
+select by word, <kbd>Ctrl</kbd>+<kbd>Backspace</kbd>/<kbd>Delete</kbd> removes
+a word, and double-clicking selects the word under the pointer.
 
 ---
 

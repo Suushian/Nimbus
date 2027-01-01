@@ -12,7 +12,7 @@
 //! no undo stack — just the behaviours a task title needs.
 
 use std::ops::Range;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use gpui::{
     App, Bounds, ClipboardItem, Context, CursorStyle, ElementInputHandler, Entity, EntityInputHandler,
@@ -34,6 +34,14 @@ gpui::actions!([
     Paste,
     Copy,
     Cut,
+    WordLeft,
+    WordRight,
+    SelectWordLeft,
+    SelectWordRight,
+    DeleteWordBack,
+    DeleteWordForward,
+    UndoText,
+    RedoText,
 ]);
 
 /// Caret glide spring — the theme's snappy preset, driven in pixel units.
@@ -52,6 +60,15 @@ struct InsertionAnim {
     range: Range<usize>,
     spring: SpringState,
     updated_at: Instant,
+}
+
+/// A restorable point in the editor: content plus the selection that
+/// belonged with it, captured before an edit so undo can put both back.
+#[derive(Clone)]
+struct EditSnapshot {
+    content: SharedString,
+    selected_range: Range<usize>,
+    reversed: bool,
 }
 
 /// State of the text field.
@@ -78,6 +95,13 @@ pub struct TextField {
     /// first paint positions it at the target.
     caret_spring: Option<SpringState>,
     caret_updated_at: Option<Instant>,
+    /// Undo history (most recent last), bounded; each entry is the state
+    /// before its edit. Cleared when the field is seeded programmatically.
+    undo_stack: Vec<EditSnapshot>,
+    redo_stack: Vec<EditSnapshot>,
+    /// `(when, caret end)` of the latest contiguous typing run, so a burst
+    /// of typed characters undoes as one step instead of one letter each.
+    insert_run: Option<(Instant, usize)>,
 }
 
 impl TextField {
@@ -117,6 +141,9 @@ impl TextField {
             insertion_anim: None,
             caret_spring: None,
             caret_updated_at: None,
+            undo_stack: Vec::new(),
+            redo_stack: Vec::new(),
+            insert_run: None,
         }
     }
 
@@ -186,6 +213,9 @@ impl TextField {
         self.insertion_anim = None;
         self.caret_spring = None;
         self.caret_updated_at = None;
+        self.undo_stack.clear();
+        self.redo_stack.clear();
+        self.insert_run = None;
         window.notify_text_input_changed(&self.focus_handle);
         cx.notify();
     }
@@ -202,6 +232,9 @@ impl TextField {
         self.insertion_anim = None;
         self.caret_spring = None;
         self.caret_updated_at = None;
+        self.undo_stack.clear();
+        self.redo_stack.clear();
+        self.insert_run = None;
         window.notify_text_selection_changed(&self.focus_handle);
         cx.notify();
     }
@@ -249,6 +282,162 @@ impl TextField {
             .nth(1)
             .map(|(index, _)| offset + index)
             .unwrap_or(self.content.len())
+    }
+
+    fn prev_char(&self, offset: usize) -> Option<(usize, char)> {
+        if offset == 0 {
+            return None;
+        }
+        let start = self.previous_boundary(offset);
+        self.content[start..offset].chars().next().map(|ch| (start, ch))
+    }
+
+    fn next_char(&self, offset: usize) -> Option<(usize, char)> {
+        if offset >= self.content.len() {
+            return None;
+        }
+        let ch = self.content[offset..].chars().next()?;
+        Some((offset + ch.len_utf8(), ch))
+    }
+
+    /// Character classes word motion steps over: whitespace, word
+    /// characters (alphanumeric in any script, plus `_`), and everything
+    /// else. A jump crosses one run of a single class.
+    fn char_class(ch: char) -> u8 {
+        if ch.is_whitespace() {
+            0
+        } else if ch.is_alphanumeric() || ch == '_' {
+            1
+        } else {
+            2
+        }
+    }
+
+    fn word_boundary_left(&self, offset: usize) -> usize {
+        let mut pos = offset;
+        while let Some((start, ch)) = self.prev_char(pos) {
+            if ch.is_whitespace() {
+                pos = start;
+            } else {
+                break;
+            }
+        }
+        let Some((_, first)) = self.prev_char(pos) else {
+            return pos;
+        };
+        let class = Self::char_class(first);
+        while let Some((start, ch)) = self.prev_char(pos) {
+            if Self::char_class(ch) == class {
+                pos = start;
+            } else {
+                break;
+            }
+        }
+        pos
+    }
+
+    fn word_boundary_right(&self, offset: usize) -> usize {
+        let mut pos = offset;
+        while let Some((end, ch)) = self.next_char(pos) {
+            if ch.is_whitespace() {
+                pos = end;
+            } else {
+                break;
+            }
+        }
+        let Some((_, first)) = self.next_char(pos) else {
+            return pos;
+        };
+        let class = Self::char_class(first);
+        while let Some((end, ch)) = self.next_char(pos) {
+            if Self::char_class(ch) == class {
+                pos = end;
+            } else {
+                break;
+            }
+        }
+        pos
+    }
+
+    /// The run of same-class characters around `offset` (for double-click
+    /// word selection).
+    fn word_range_at(&self, offset: usize) -> Range<usize> {
+        if self.content.is_empty() {
+            return 0..0;
+        }
+        let probe = if offset < self.content.len() {
+            offset
+        } else {
+            self.previous_boundary(offset)
+        };
+        let Some((_, ch)) = self.next_char(probe) else {
+            return offset..offset;
+        };
+        let class = Self::char_class(ch);
+        let mut start = probe;
+        while let Some((s, c)) = self.prev_char(start) {
+            if Self::char_class(c) == class {
+                start = s;
+            } else {
+                break;
+            }
+        }
+        let mut end = probe;
+        while let Some((e, c)) = self.next_char(end) {
+            if Self::char_class(c) == class {
+                end = e;
+            } else {
+                break;
+            }
+        }
+        start..end
+    }
+
+    fn snapshot(&self) -> EditSnapshot {
+        EditSnapshot {
+            content: self.content.clone(),
+            selected_range: self.selected_range.clone(),
+            reversed: self.selection_reversed,
+        }
+    }
+
+    /// Records the pre-edit state for undo. A contiguous typing burst
+    /// (caret continuing where the last insert stopped, under a second
+    /// apart) shares the step already recorded, so undo removes the run
+    /// rather than one letter at a time. Any edit clears the redo future.
+    fn push_history(&mut self, range: &Range<usize>, new_text: &str) {
+        if range.is_empty() && new_text.is_empty() {
+            return;
+        }
+        let grouped = !new_text.is_empty()
+            && range.is_empty()
+            && matches!(self.insert_run, Some((at, end)) if end == range.start && at.elapsed() < Duration::from_secs(1));
+        if !grouped {
+            self.undo_stack.push(self.snapshot());
+            if self.undo_stack.len() > 100 {
+                self.undo_stack.remove(0);
+            }
+        }
+        self.redo_stack.clear();
+        self.insert_run = if !new_text.is_empty() && range.is_empty() {
+            Some((Instant::now(), range.start + new_text.len()))
+        } else {
+            None
+        };
+    }
+
+    fn restore(&mut self, snap: EditSnapshot, window: &mut Window, cx: &mut Context<Self>) {
+        self.content = snap.content;
+        self.selected_range = snap.selected_range;
+        self.selection_reversed = snap.reversed;
+        self.marked_range = None;
+        self.insertion_anim = None;
+        self.caret_spring = None;
+        self.caret_updated_at = None;
+        self.insert_run = None;
+        window.notify_text_input_changed(&self.focus_handle);
+        window.notify_text_selection_changed(&self.focus_handle);
+        cx.notify();
     }
 
     fn offset_from_utf16(&self, offset: usize) -> usize {
@@ -363,6 +552,58 @@ impl TextField {
         self.move_to(self.content.len(), window, cx);
     }
 
+    fn word_left(&mut self, _: &WordLeft, window: &mut Window, cx: &mut Context<Self>) {
+        self.move_to(self.word_boundary_left(self.cursor_offset()), window, cx);
+    }
+
+    fn word_right(&mut self, _: &WordRight, window: &mut Window, cx: &mut Context<Self>) {
+        self.move_to(self.word_boundary_right(self.cursor_offset()), window, cx);
+    }
+
+    fn select_word_left(&mut self, _: &SelectWordLeft, window: &mut Window, cx: &mut Context<Self>) {
+        self.select_to(self.word_boundary_left(self.cursor_offset()), window, cx);
+    }
+
+    fn select_word_right(&mut self, _: &SelectWordRight, window: &mut Window, cx: &mut Context<Self>) {
+        self.select_to(self.word_boundary_right(self.cursor_offset()), window, cx);
+    }
+
+    fn delete_word_back(&mut self, _: &DeleteWordBack, window: &mut Window, cx: &mut Context<Self>) {
+        if self.selected_range.is_empty() {
+            let target = self.word_boundary_left(self.cursor_offset());
+            if target == self.cursor_offset() {
+                return;
+            }
+            self.select_to(target, window, cx);
+        }
+        self.replace_text_in_range(None, "", window, cx);
+    }
+
+    fn delete_word_forward(&mut self, _: &DeleteWordForward, window: &mut Window, cx: &mut Context<Self>) {
+        if self.selected_range.is_empty() {
+            let target = self.word_boundary_right(self.cursor_offset());
+            if target == self.cursor_offset() {
+                return;
+            }
+            self.select_to(target, window, cx);
+        }
+        self.replace_text_in_range(None, "", window, cx);
+    }
+
+    fn undo_text(&mut self, _: &UndoText, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(snap) = self.undo_stack.pop() {
+            self.redo_stack.push(self.snapshot());
+            self.restore(snap, window, cx);
+        }
+    }
+
+    fn redo_text(&mut self, _: &RedoText, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(snap) = self.redo_stack.pop() {
+            self.undo_stack.push(self.snapshot());
+            self.restore(snap, window, cx);
+        }
+    }
+
     fn paste(&mut self, _: &Paste, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
             self.replace_text_in_range(None, &text.replace('\n', " "), window, cx);
@@ -396,10 +637,16 @@ impl TextField {
     ) {
         self.is_selecting = true;
         window.request_virtual_keyboard();
-        if event.modifiers.shift {
-            self.select_to(self.index_for_mouse_position(event.position), window, cx);
+        let index = self.index_for_mouse_position(event.position);
+        if event.click_count >= 2 && !event.modifiers.shift {
+            // Double-click selects the word (or run) under the pointer.
+            let range = self.word_range_at(index);
+            self.move_to(range.start, window, cx);
+            self.select_to(range.end, window, cx);
+        } else if event.modifiers.shift {
+            self.select_to(index, window, cx);
         } else {
-            self.move_to(self.index_for_mouse_position(event.position), window, cx);
+            self.move_to(index, window, cx);
         }
     }
 
@@ -496,6 +743,7 @@ impl EntityInputHandler for TextField {
             .or(self.marked_range.clone())
             .unwrap_or(self.selected_range.clone());
 
+        self.push_history(&range, new_text);
         self.content =
             (self.content[0..range.start].to_owned() + new_text + &self.content[range.end..]).into();
         self.selected_range = range.start + new_text.len()..range.start + new_text.len();
@@ -970,6 +1218,14 @@ impl Render for TextField {
             .on_action(cx.listener(Self::paste))
             .on_action(cx.listener(Self::copy))
             .on_action(cx.listener(Self::cut))
+            .on_action(cx.listener(Self::word_left))
+            .on_action(cx.listener(Self::word_right))
+            .on_action(cx.listener(Self::select_word_left))
+            .on_action(cx.listener(Self::select_word_right))
+            .on_action(cx.listener(Self::delete_word_back))
+            .on_action(cx.listener(Self::delete_word_forward))
+            .on_action(cx.listener(Self::undo_text))
+            .on_action(cx.listener(Self::redo_text))
             .on_mouse_down(MouseButton::Left, cx.listener(Self::on_mouse_down))
             .on_mouse_up(MouseButton::Left, cx.listener(Self::on_mouse_up))
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::on_mouse_up))

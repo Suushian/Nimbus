@@ -20,6 +20,7 @@ use gpui::{
 
 use crate::{
     components::{count_pill, glass_pane, project_dot, section_label},
+    content::label_tooltip,
     icons,
     model::{Project, ProjectId, Scope, Sort, View},
     theme::{self, Theme},
@@ -375,6 +376,10 @@ fn view_button(_view_self: &SidebarView, snapshot: &SidebarSnapshot, view: View,
         .w(px(40.0)).h(px(RIBBON_BUTTON))
         .rounded_md()
         .cursor_pointer()
+        .tooltip(label_tooltip(
+            format!("{} (Ctrl+{})", view.label(), view.index() + 1),
+            theme,
+        ))
         .when(!active, |el| el.hover(|style| style.bg(theme.panel_hi)))
         .on_click(cx.listener(move |this, _: &ClickEvent, window: &mut Window, cx: &mut Context<SidebarView>| {
             let parent = this.parent.clone();

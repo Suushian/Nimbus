@@ -15,8 +15,9 @@
 use std::time::Instant;
 
 use gpui::{
-    Animation, AnimationExt as _, AnimationPhase, App, ClickEvent, Context, Entity, Focusable,
-    MouseDownEvent, Render, SpringAnimation, Window, div, ease_out_quint, prelude::*, px,
+    Animation, AnimationExt as _, AnimationPhase, App, AppContext, ClickEvent, Context, Entity,
+    Focusable, MouseDownEvent, Render, ScrollHandle, SharedString, SpringAnimation, Window, div,
+    ease_out_quint, prelude::*, px,
 };
 
 use crate::{
@@ -397,6 +398,13 @@ impl ListSnapshot {
 pub struct ListView {
     parent: Entity<Nimbus>,
     hover: Option<TaskId>,
+    /// Task under the keyboard cursor (↑/↓), highlighted like a hover.
+    /// Hovering or clicking a row moves it too, so mouse and keyboard
+    /// always agree on "the current task".
+    cursor: Option<TaskId>,
+    /// Scroll position of the list, so keyboard navigation can bring the
+    /// cursor row back into view.
+    scroll: ScrollHandle,
     /// Task currently being renamed inline, if any.
     editing: Option<TaskId>,
     /// The inline editor for `editing`, kept alive across renders while
@@ -409,12 +417,17 @@ impl ListView {
         Self {
             parent,
             hover: None,
+            cursor: None,
+            scroll: ScrollHandle::new(),
             editing: None,
             editor: None,
         }
     }
 
     fn set_hover(&mut self, target: TaskId, hovered: bool, cx: &mut Context<Self>) {
+        if hovered {
+            self.cursor = Some(target);
+        }
         let next = if hovered {
             Some(target)
         } else if self.hover == Some(target) {
@@ -437,9 +450,73 @@ impl ListView {
             .is_some_and(|field| field.read(cx).is_focused(window))
     }
 
+    /// The task under the keyboard cursor, if any.
+    pub fn cursor_task(&self) -> Option<TaskId> {
+        self.cursor
+    }
+
+    fn visible_tasks(&self, cx: &App) -> Vec<Task> {
+        let parent = self.parent.read(cx);
+        parent
+            .store
+            .visible(parent.scope, parent.sort, &parent.query)
+    }
+
+    /// Index of the cursor task within the currently visible list.
+    pub fn cursor_index(&self, cx: &App) -> Option<usize> {
+        let cursor = self.cursor?;
+        self.visible_tasks(cx)
+            .iter()
+            .position(|task| task.id == cursor)
+    }
+
+    fn place_cursor(&mut self, tasks: &[Task], index: usize, cx: &mut Context<Self>) {
+        if tasks.is_empty() {
+            self.cursor = None;
+        } else {
+            let index = index.min(tasks.len() - 1);
+            self.cursor = Some(tasks[index].id);
+            self.scroll.scroll_to_item(index);
+        }
+        cx.notify();
+    }
+
+    /// Moves the keyboard cursor by `delta` rows within the visible list,
+    /// starting at the first (or last, going up) row when unset.
+    pub fn move_cursor(&mut self, delta: i32, cx: &mut Context<Self>) {
+        let tasks = self.visible_tasks(cx);
+        if tasks.is_empty() {
+            self.cursor = None;
+            cx.notify();
+            return;
+        }
+        let current = self
+            .cursor
+            .and_then(|id| tasks.iter().position(|task| task.id == id));
+        let next = match current {
+            Some(index) => (index as i32 + delta).clamp(0, tasks.len() as i32 - 1) as usize,
+            None => {
+                if delta < 0 {
+                    tasks.len() - 1
+                } else {
+                    0
+                }
+            }
+        };
+        self.place_cursor(&tasks, next, cx);
+    }
+
+    /// Puts the cursor on a specific visible index (clamped), scrolling it
+    /// into view. Used after deleting the cursor row so the cursor lands on
+    /// whatever took its place.
+    pub fn set_cursor_index(&mut self, index: usize, cx: &mut Context<Self>) {
+        let tasks = self.visible_tasks(cx);
+        self.place_cursor(&tasks, index, cx);
+    }
+
     /// Opens the inline editor on a task, seeded with its current title
     /// (fully selected). An edit already in progress is committed first.
-    fn begin_edit(&mut self, id: TaskId, window: &mut Window, cx: &mut Context<ListView>) {
+    pub(crate) fn begin_edit(&mut self, id: TaskId, window: &mut Window, cx: &mut Context<ListView>) {
         if self.editing == Some(id) {
             return;
         }
@@ -523,37 +600,41 @@ impl Render for ListView {
 fn list(view: &ListView, snapshot: &ListSnapshot, cx: &mut Context<ListView>) -> gpui::AnyElement {
     let tasks = &snapshot.tasks;
 
-    let body = if tasks.is_empty() {
-        empty_state_for(snapshot)
+    // Rows are direct children of the scroll container (with a trailing
+    // spacer for bottom padding) so the ScrollHandle can address them by
+    // index for keyboard navigation.
+    let mut container = div()
+        .id("task-list")
+        .track_scroll(&view.scroll)
+        .flex_1()
+        .min_h_0()
+        .mt_3()
+        .flex()
+        .flex_col()
+        .gap_0p5()
+        .overflow_y_scroll();
+
+    if tasks.is_empty() {
+        container = container.child(empty_state_for(snapshot));
     } else {
-        div()
-            .flex()
-            .flex_col()
-            .gap_0p5()
-            .pb_4()
+        container = container
             .children(
                 tasks
                     .iter()
                     .map(|task| row(view, snapshot, task, cx).into_any_element())
                     .collect::<Vec<_>>(),
             )
-            .into_any_element()
-    };
+            .child(div().h(px(16.0)));
+    }
 
-    div()
-        .id("task-list")
-        .flex_1()
-        .min_h_0()
-        .mt_3()
-        .overflow_y_scroll()
-        .child(body)
-        .into_any_element()
+    container.into_any_element()
 }
 
 fn row(view: &ListView, snapshot: &ListSnapshot, task: &Task, cx: &mut Context<ListView>) -> impl IntoElement {
     let theme = snapshot.theme;
     let id = task.id;
     let hovered = view.hover == Some(id);
+    let keyboard_cursor = view.cursor == Some(id);
     let project = task
         .project
         .and_then(|pid| snapshot.projects.iter().find(|project| project.id == pid));
@@ -594,6 +675,7 @@ fn row(view: &ListView, snapshot: &ListSnapshot, task: &Task, cx: &mut Context<L
                 .cursor_pointer()
                 .on_click(cx.listener(
                     move |this, _: &ClickEvent, window: &mut Window, cx: &mut Context<ListView>| {
+                        this.cursor = Some(id);
                         let parent = this.parent.clone();
                         parent.update(cx, |nimbus, cx| nimbus.toggle(id, window, cx));
                     },
@@ -642,7 +724,11 @@ fn row(view: &ListView, snapshot: &ListSnapshot, task: &Task, cx: &mut Context<L
                 .with_spring(
                     ("row-bg", id),
                     SpringAnimation::new(theme::SPRING_SMOOTH).with_epsilon(theme::SPRING_EPSILON)
-                        .to(AnimationPhase(if hovered { 1.0 } else { 0.0 })),
+                        .to(AnimationPhase(if hovered || keyboard_cursor {
+                        1.0
+                    } else {
+                        0.0
+                    })),
                     move |el, phase| el.bg(theme.panel_hi.opacity(phase.0.clamp(0.0, 1.0))),
                 ),
         )
@@ -709,8 +795,49 @@ fn task_title(
                 }
             },
         ))
+        .tooltip(label_tooltip("Double-click to rename", theme))
         .child(task.title.clone())
         .into_any_element()
+}
+
+/// A one-line tooltip for icon-only controls: the same panel/border
+/// tokens as the surfaces underneath, so it reads as part of the window.
+struct LabelTooltip {
+    text: SharedString,
+    theme: Theme,
+}
+
+impl Render for LabelTooltip {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .px_2()
+            .py_1()
+            .rounded_sm()
+            .bg(self.theme.panel_hi)
+            .border_1()
+            .border_color(self.theme.border_strong)
+            .shadow(vec![gpui::BoxShadow::new(
+                px(0.0),
+                px(4.0),
+                self.theme.shade.opacity(0.5),
+            )
+            .blur_radius(px(12.0))])
+            .child(div().text_xs().text_color(self.theme.text).child(self.text.clone()))
+    }
+}
+
+pub(crate) fn label_tooltip(
+    text: impl Into<SharedString>,
+    theme: Theme,
+) -> impl Fn(&mut Window, &mut App) -> gpui::AnyView + 'static {
+    let text: SharedString = text.into();
+    move |_, cx| {
+        cx.new(|_| LabelTooltip {
+            text: text.clone(),
+            theme,
+        })
+        .into()
+    }
 }
 
 fn priority_button(
@@ -733,6 +860,10 @@ fn priority_button(
             let parent = this.parent.clone();
             parent.update(cx, |nimbus, cx| nimbus.cycle_priority(id, window, cx));
         }))
+        .tooltip(label_tooltip(
+            format!("Priority: {} — click to cycle", priority.label()),
+            theme,
+        ))
         .child(priority_dot(priority, theme))
 }
 
@@ -762,6 +893,7 @@ fn row_focus_button(
                 parent.update(cx, |nimbus, cx| nimbus.start_focus(id, cx));
             }
         }))
+        .tooltip(label_tooltip("Start a focus session", theme))
         .child(icons::crosshair(theme.text_muted, 13.0))
 }
 
@@ -795,6 +927,13 @@ fn repeat_button(
                 parent.update(cx, |nimbus, cx| nimbus.cycle_recurrence(id, window, cx));
             }
         }))
+        .tooltip(label_tooltip(
+            format!(
+                "Repeat: {} — click to cycle",
+                recurrence.map(|rule| rule.label()).unwrap_or("Off")
+            ),
+            theme,
+        ))
         .child(icons::repeat(color, 13.0))
 }
 
@@ -822,6 +961,7 @@ fn delete_button(
                 parent.update(cx, |nimbus, cx| nimbus.delete(id, window, cx));
             }
         }))
+        .tooltip(label_tooltip("Delete task", theme))
         .with_spring(
             ("row-delete", id),
             SpringAnimation::new(theme::SPRING_SNAPPY).with_epsilon(theme::SPRING_EPSILON)
@@ -963,6 +1103,7 @@ fn status_bar(nimbus: &Nimbus, cx: &mut Context<Nimbus>) -> impl IntoElement {
                         .on_click(cx.listener(|this, _: &ClickEvent, _: &mut Window, cx: &mut Context<Nimbus>| {
                             this.open_settings(cx);
                         }))
+                        .tooltip(label_tooltip("Settings (Ctrl+,)", theme))
                         .child(icons::sliders(theme.text_muted, 13.0)),
                 )
                 .child(
@@ -983,6 +1124,13 @@ fn status_bar(nimbus: &Nimbus, cx: &mut Context<Nimbus>) -> impl IntoElement {
                             this.store.set_date_format(next);
                             this.persist(cx);
                         }))
+                        .tooltip(label_tooltip(
+                            format!(
+                                "Calendar: {} — click to switch",
+                                nimbus.store.date_format().label()
+                            ),
+                            theme,
+                        ))
                         .child(icons::calendar(theme.text_faint, 12.0))
                         .child(nimbus.store.date_format().label()),
                 )
@@ -1003,6 +1151,10 @@ fn status_bar(nimbus: &Nimbus, cx: &mut Context<Nimbus>) -> impl IntoElement {
                             this.sort = this.sort.next();
                             cx.notify();
                         }))
+                        .tooltip(label_tooltip(
+                            format!("Sort: {} — click to cycle", nimbus.sort.label()),
+                            theme,
+                        ))
                         .child(icons::sort(theme.text_faint, 12.0))
                         .child(nimbus.sort.label()),
                 )

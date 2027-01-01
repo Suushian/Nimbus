@@ -44,6 +44,10 @@ pub(crate) mod actions {
         ViewDone,
         ToggleSidebar,
         Undo,
+        NavigateUp,
+        NavigateDown,
+        ToggleFocusedTask,
+        DeleteFocusedTask,
         NewProject,
         CycleSort,
         ToggleSettings,
@@ -239,6 +243,22 @@ impl Nimbus {
         self.persist(cx);
     }
 
+    /// Whether any text field (composer, search or an inline editor) has
+    /// the keyboard. List-navigation keys must not steal its caret keys,
+    /// and Ctrl+Z belongs to the field's own undo history while typing.
+    fn editing_any_field(&self, window: &Window, cx: &App) -> bool {
+        self.input.read(cx).is_focused(window)
+            || self.sidebar.read(cx).is_search_focused(window, cx)
+            || self.sidebar.read(cx).editor_is_focused(window, cx)
+            || self.list.read(cx).editor_is_focused(window, cx)
+    }
+
+    /// List navigation keys only act with no editor, settings panel or
+    /// focus session in the way.
+    fn list_keys_available(&self, window: &Window, cx: &App) -> bool {
+        !self.settings_open && self.focus.is_none() && !self.editing_any_field(window, cx)
+    }
+
     fn on_submit(&mut self, _: &SubmitTask, window: &mut Window, cx: &mut Context<Self>) {
         // A focused inline rename editor captures Enter first.
         if self.list.read(cx).editor_is_focused(window, cx) {
@@ -252,6 +272,14 @@ impl Nimbus {
             sidebar.update(cx, |sidebar, cx| sidebar.commit_edit(cx));
             window.focus(&self.input.focus_handle(cx), cx);
             return;
+        }
+        // Enter with no field focused renames the keyboard-cursor task.
+        if self.list_keys_available(window, cx) {
+            if let Some(id) = self.list.read(cx).cursor_task() {
+                let list = self.list.clone();
+                list.update(cx, |list, cx| list.begin_edit(id, window, cx));
+                return;
+            }
         }
         // Only the composer submits; Enter inside the search box is ignored.
         if self.input.read(cx).is_focused(window) {
@@ -473,7 +501,61 @@ impl Nimbus {
     }
 
     fn on_undo(&mut self, _: &Undo, window: &mut Window, cx: &mut Context<Self>) {
+        // Inside a text field Ctrl+Z is the field's own undo (bound in
+        // its key context); the task-delete undo fires only outside.
+        if self.editing_any_field(window, cx) {
+            return;
+        }
         self.undo_last(window, cx);
+    }
+
+    fn on_navigate_up(&mut self, _: &NavigateUp, window: &mut Window, cx: &mut Context<Self>) {
+        if self.list_keys_available(window, cx) {
+            let list = self.list.clone();
+            list.update(cx, |list, cx| list.move_cursor(-1, cx));
+        }
+    }
+
+    fn on_navigate_down(&mut self, _: &NavigateDown, window: &mut Window, cx: &mut Context<Self>) {
+        if self.list_keys_available(window, cx) {
+            let list = self.list.clone();
+            list.update(cx, |list, cx| list.move_cursor(1, cx));
+        }
+    }
+
+    fn on_toggle_focused_task(
+        &mut self,
+        _: &ToggleFocusedTask,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.list_keys_available(window, cx) {
+            return;
+        }
+        if let Some(id) = self.list.read(cx).cursor_task() {
+            self.toggle(id, window, cx);
+        }
+    }
+
+    fn on_delete_focused_task(
+        &mut self,
+        _: &DeleteFocusedTask,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.list_keys_available(window, cx) {
+            return;
+        }
+        let Some(index) = self.list.read(cx).cursor_index(cx) else {
+            return;
+        };
+        let Some(id) = self.list.read(cx).cursor_task() else {
+            return;
+        };
+        self.delete(id, window, cx);
+        // Land the cursor on whatever took the deleted row's place.
+        let list = self.list.clone();
+        list.update(cx, |list, cx| list.set_cursor_index(index, cx));
     }
 
     fn on_view_inbox(&mut self, _: &ViewInbox, window: &mut Window, cx: &mut Context<Self>) {

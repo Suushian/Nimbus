@@ -143,6 +143,17 @@ insertions pop.
 
 ---
 
+Word-wise motion and deletion (Ctrl/Alt+arrows, Ctrl+Backspace/Delete),
+double-click word selection, and a bounded undo/redo history complete the
+editor: snapshots are taken before each edit in `replace_text_in_range`,
+with a contiguous typing burst grouped into a single step. Ctrl+Z inside a
+field is therefore text undo (bound in the field's `TextField` key
+context); elsewhere it remains the app-level task-delete undo
+(`Nimbus::on_undo` guards on any field being focused). The task list has a
+keyboard cursor (`ListView::cursor`) that hover/click also move, with
+↑/↓ navigation, Enter-to-rename and Delete handled in the root view and
+scroll-into-view via the list's `ScrollHandle`.
+
 ## Motion model
 
 Two mechanisms, chosen by whether the animation is interruptible.
