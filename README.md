@@ -90,7 +90,7 @@ every push publishes a build under **Actions → latest run → Artifacts →
 ### Dates, done right
 
 - **Due dates** shown as urgency-tinted badges: red when overdue, sky today, amber within three days, grey beyond. A task added in **Today** is due today; in **Upcoming**, tomorrow.
-- **Shamsi (Jalali) calendar by default**, with English labels throughout (`Today`, `Tomorrow`, `10 Dey 1405`) — toggle to Gregorian in the status bar. Storage is always Gregorian epoch days, so the toggle is pure display and your data never changes format.
+- **Shamsi (Jalali) calendar by default** — toggle to Gregorian in the status bar. Storage is always Gregorian epoch days, so the toggle is pure display and your data never changes format.
 - **Recurring tasks** — cycle **off → Daily → Weekly → Monthly** from any row's repeat button. Completing one keeps the finished instance in Done and spawns the next occurrence in the future.
 - **Focus mode** — start a 15/25/50-minute session on any open task: a large timer ring, pause/resume, complete or stop. <kbd>Esc</kbd> steps out. The timer only wakes while a session runs.
 
@@ -107,6 +107,11 @@ every push publishes a build under **Actions → latest run → Artifacts →
 - **Undo** — a deleted task waits for <kbd>Ctrl</kbd>+<kbd>Z</kbd>.
 - **Collapsible sidebar** — <kbd>Ctrl</kbd>+<kbd>B</kbd>, animated on a spring.
 
+### First-run setup & languages
+
+- **Welcome flow** — the first launch walks you through language, theme, accent colour and calendar in a few spring-animated steps, applies every choice live, and finishes with a recap (plus a friendly link to star the project on GitHub). Skip it any time; replay it from Settings → Welcome setup.
+- **English & فارسی** — the whole interface, including calendar names, switches language instantly from onboarding or Settings.
+
 ### Settings & themes
 
 The gear button or <kbd>Ctrl</kbd>+<kbd>,</kbd> opens a panel that springs in
@@ -114,12 +119,14 @@ over the app. Everything applies — and saves — immediately:
 
 | Setting | Options |
 | --- | --- |
+| Language | English · فارسی |
 | Theme | Dark · Light |
 | Accent | Sky · Indigo · Violet · Rose · Amber · Emerald |
 | Default calendar | Shamsi · Gregorian |
 | Focus session | 15 · 25 · 50 minutes |
 | Film grain | On · Off |
 | Start with Windows | On · Off |
+| Welcome setup | Replay the first-run flow |
 
 ### Private by design
 

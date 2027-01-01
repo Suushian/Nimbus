@@ -153,6 +153,13 @@ impl TextField {
         self
     }
 
+    /// Replaces the placeholder at runtime (interface-language switch).
+    /// The text-field colours are untouched.
+    pub fn set_placeholder(&mut self, placeholder: impl Into<SharedString>, cx: &mut Context<Self>) {
+        self.placeholder = placeholder.into();
+        cx.notify();
+    }
+
     /// Sets the type size and the line box it is laid out in.
     pub fn with_font(mut self, font_size: Pixels, line_height: Pixels) -> Self {
         self.font_size = font_size;

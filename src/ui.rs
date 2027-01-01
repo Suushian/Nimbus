@@ -14,16 +14,17 @@
 use std::time::{Duration, Instant};
 
 use gpui::{
-    App, ClickEvent, Context, Focusable, MouseButton, MouseDownEvent, Render, Window,
-    WindowControlArea, div, prelude::*, px,
+    App, ClickEvent, Context, FocusHandle, Focusable, MouseButton, MouseDownEvent, Render,
+    Window, WindowControlArea, div, prelude::*, px,
 };
 
 use crate::{
     components::{glass_pane, grain_document, grain_overlay, sheen_pane},
     content,
     icons,
-    model::{DateFormat, ProjectId, Scope, Sort, Store, Task, TaskId, View},
+    model::{DateFormat, Language, ProjectId, Scope, Sort, Store, Task, TaskId, View},
     sidebar,
+    strings::Strings,
     text_field::TextField,
     theme::{self, AccentPreset, Theme, ThemeMode},
 };
@@ -139,6 +140,18 @@ pub struct Nimbus {
     /// Generation counter for the close timer, so reopening mid-close
     /// cancels the pending unmount.
     pub(crate) settings_seq: u64,
+    /// First-run onboarding step (0 welcome … 5 done); only consulted
+    /// while the persisted `onboarded` flag is false (see
+    /// `onboarding_active`). The methods that drive it live in
+    /// `crate::onboarding`.
+    pub(crate) onboarding_step: usize,
+    /// Direction of the last onboarding step change (+1 forward, -1
+    /// back), so the step transition slides the way the user navigated.
+    pub(crate) onboarding_dir: f32,
+    /// Focus handle for the onboarding screen: tracked on the root pane
+    /// so Enter/Esc reach the root action handlers while no text field
+    /// is mounted.
+    pub(crate) onboarding_focus: FocusHandle,
 }
 
 /// Points the HKCU `Run` key at this executable (or removes the value), so
@@ -178,12 +191,22 @@ impl Nimbus {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let store = Store::load();
         let theme = Theme::new(store.settings().theme_mode, store.settings().accent);
+        let strings = Strings::for_lang(store.settings().language);
         let input = cx.new(TextField::new);
         input.update(cx, |input, cx| {
             let (text, placeholder, caret, selection) = theme.text_field_colors();
             input.set_colors(text, placeholder, caret, selection, cx);
+            input.set_placeholder(strings.composer_placeholder, cx);
         });
-        window.focus(&input.focus_handle(cx), cx);
+        let onboarding_focus = cx.focus_handle();
+        // A fresh install lands on the onboarding flow (where the
+        // composer is not mounted); everyone else starts in the
+        // composer as before.
+        if store.settings().onboarded {
+            window.focus(&input.focus_handle(cx), cx);
+        } else {
+            window.focus(&onboarding_focus, cx);
+        }
 
         // Child views get a handle to this entity for reading shared state
         // and forwarding mutations; they own no task data themselves. The
@@ -193,6 +216,7 @@ impl Nimbus {
         let sidebar = cx.new(|cx| sidebar::SidebarView::new(parent.clone(), cx));
         let list = cx.new(|cx| content::ListView::new(parent, cx));
         sidebar.update(cx, |sidebar, cx| sidebar.apply_theme(theme, cx));
+        sidebar.update(cx, |sidebar, cx| sidebar.apply_language(strings, cx));
         list.update(cx, |list, cx| list.apply_theme(theme, cx));
 
         Self {
@@ -214,6 +238,9 @@ impl Nimbus {
             settings_open: false,
             settings_closing: false,
             settings_seq: 0,
+            onboarding_step: 0,
+            onboarding_dir: 1.0,
+            onboarding_focus,
         }
     }
 
@@ -224,6 +251,41 @@ impl Nimbus {
     pub(crate) fn persist(&mut self, cx: &mut Context<Self>) {
         self.store.save();
         cx.notify();
+    }
+
+    /// The interface strings for the persisted language. A method (not a
+    /// field) so it can never disagree with the store.
+    pub(crate) fn strings(&self) -> &'static Strings {
+        Strings::for_lang(self.store.settings().language)
+    }
+
+    /// Whether the first-run onboarding flow should be on screen: every
+    /// launch until the flow is finished (or skipped) once.
+    pub(crate) fn onboarding_active(&self) -> bool {
+        !self.store.settings().onboarded
+    }
+
+    /// Pushes the current language into the persistent text fields
+    /// (composer here, search in the sidebar). Child views that render
+    /// from snapshots pick the language up on their next render.
+    fn apply_language(&mut self, cx: &mut Context<Self>) {
+        let strings = self.strings();
+        self.input.update(cx, |input, cx| {
+            input.set_placeholder(strings.composer_placeholder, cx);
+        });
+        self.sidebar
+            .update(cx, |sidebar, cx| sidebar.apply_language(strings, cx));
+    }
+
+    pub(crate) fn set_language(&mut self, language: Language, cx: &mut Context<Self>) {
+        let mut settings = self.store.settings();
+        if settings.language == language {
+            return;
+        }
+        settings.language = language;
+        self.store.set_settings(settings);
+        self.apply_language(cx);
+        self.persist(cx);
     }
 
     // -- actions -----------------------------------------------------------
@@ -256,10 +318,18 @@ impl Nimbus {
     /// List navigation keys only act with no editor, settings panel or
     /// focus session in the way.
     fn list_keys_available(&self, window: &Window, cx: &App) -> bool {
-        !self.settings_open && self.focus.is_none() && !self.editing_any_field(window, cx)
+        !self.onboarding_active()
+            && !self.settings_open
+            && self.focus.is_none()
+            && !self.editing_any_field(window, cx)
     }
 
     fn on_submit(&mut self, _: &SubmitTask, window: &mut Window, cx: &mut Context<Self>) {
+        // During first-run onboarding Enter advances the flow instead.
+        if self.onboarding_active() {
+            self.onboarding_next(window, cx);
+            return;
+        }
         // A focused inline rename editor captures Enter first.
         if self.list.read(cx).editor_is_focused(window, cx) {
             let list = self.list.clone();
@@ -288,6 +358,12 @@ impl Nimbus {
     }
 
     fn on_clear(&mut self, _: &ClearInput, window: &mut Window, cx: &mut Context<Self>) {
+        // During onboarding Esc steps back (and does nothing on the
+        // welcome step) rather than clearing anything.
+        if self.onboarding_active() {
+            self.onboarding_back(cx);
+            return;
+        }
         // Esc closes the settings panel first — it is the topmost layer.
         if self.settings_open {
             self.close_settings(cx);
@@ -332,10 +408,16 @@ impl Nimbus {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.onboarding_active() {
+            return;
+        }
         window.focus(&self.input.focus_handle(cx), cx);
     }
 
     fn on_focus_search(&mut self, _: &FocusSearch, window: &mut Window, cx: &mut Context<Self>) {
+        if self.onboarding_active() {
+            return;
+        }
         self.sidebar_open = true;
         let sidebar = self.sidebar.clone();
         sidebar.update(cx, |sidebar, cx| sidebar.focus_search(window, cx));
@@ -348,6 +430,9 @@ impl Nimbus {
     }
 
     fn on_toggle_settings(&mut self, _: &ToggleSettings, _: &mut Window, cx: &mut Context<Self>) {
+        if self.onboarding_active() {
+            return;
+        }
         if self.settings_open && !self.settings_closing {
             self.close_settings(cx);
         } else {
@@ -501,6 +586,9 @@ impl Nimbus {
     }
 
     fn on_undo(&mut self, _: &Undo, window: &mut Window, cx: &mut Context<Self>) {
+        if self.onboarding_active() {
+            return;
+        }
         // Inside a text field Ctrl+Z is the field's own undo (bound in
         // its key context); the task-delete undo fires only outside.
         if self.editing_any_field(window, cx) {
@@ -876,13 +964,14 @@ impl Nimbus {
 
     /// The name of whatever the main pane is showing.
     pub(crate) fn scope_title(&self) -> String {
+        let strings = self.strings();
         match self.scope {
-            Scope::View(view) => view.label().to_string(),
+            Scope::View(view) => strings.view_label(view).to_string(),
             Scope::Project(id) => self
                 .store
                 .project(id)
                 .map(|project| project.name.clone())
-                .unwrap_or_else(|| "Project".to_string()),
+                .unwrap_or_else(|| strings.project_fallback.to_string()),
         }
     }
 }
@@ -915,6 +1004,7 @@ impl Render for Nimbus {
             .size_full()
             .font_family(theme::ui_font())
             .text_color(theme.text)
+            .track_focus(&self.onboarding_focus)
             .on_action(cx.listener(Self::on_submit))
             .on_action(cx.listener(Self::on_clear))
             .on_action(cx.listener(Self::on_focus_composer))
@@ -929,13 +1019,19 @@ impl Render for Nimbus {
             .on_action(cx.listener(Self::on_view_done))
             .on_action(cx.listener(Self::on_toggle_settings))
             .child(self.render_titlebar(cx))
-            .child(
-                div()
-                    .flex()
-                    .flex_1()
-                    .min_h_0()
-                    .child(self.sidebar.clone())
-                    .child(content::render(self, &self.list, window, cx)),
+            .when_else(
+                self.onboarding_active(),
+                |el| el.child(crate::onboarding::onboarding(self, cx)),
+                |el| {
+                    el.child(
+                        div()
+                            .flex()
+                            .flex_1()
+                            .min_h_0()
+                            .child(self.sidebar.clone())
+                            .child(content::render(self, &self.list, window, cx)),
+                    )
+                },
             )
             // The settings panel floats above the interface (but below the
             // grain, so the whole window keeps one film finish).

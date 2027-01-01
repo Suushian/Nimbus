@@ -12,7 +12,7 @@ use gpui::{
 
 use crate::{
     icons,
-    model::{DateFormat, DueDate, Priority, Recurrence, Urgency},
+    model::{DateFormat, DueDate, Language, Priority, Recurrence, Urgency},
     theme::{self, Theme},
 };
 
@@ -239,6 +239,7 @@ pub fn due_badge(
     format: DateFormat,
     recurrence: Option<Recurrence>,
     theme: Theme,
+    lang: Language,
 ) -> impl IntoElement {
     let color = match due.urgency() {
         Urgency::Overdue => theme.danger,
@@ -254,7 +255,7 @@ pub fn due_badge(
         .text_xs()
         .text_color(color)
         .child(icons::clock(color, 12.0))
-        .child(due.label_fmt(format))
+        .child(due.label_fmt_lang(format, lang))
         .when(recurrence.is_some(), |el| {
             el.child(icons::repeat(color, 11.0))
         })

@@ -63,7 +63,8 @@ pub fn month_length(jy: i32, jm: u32) -> u32 {
 }
 
 /// Month names in English transliteration, Farvardin (1) through Esfand
-/// (12). The calendar is Shamsi; the UI language stays English.
+/// (12). The English tables stay canonical here; the Persian mirrors
+/// live alongside them and `crate::strings` picks by interface language.
 pub const MONTH_NAMES_EN: [&str; 12] = [
     "Farvardin",
     "Ordibehesht",
@@ -92,6 +93,20 @@ pub const WEEKDAY_NAMES_EN: [&str; 7] = [
 
 /// Short weekday names for badges, same Saturday-first order.
 pub const WEEKDAY_SHORT_EN: [&str; 7] = ["Sat", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri"];
+
+/// Persian month names, mirroring [`MONTH_NAMES_EN`].
+pub const MONTH_NAMES_FA: [&str; 12] = [
+    "فروردین", "اردیبهشت", "خرداد", "تیر", "مرداد", "شهریور",
+    "مهر", "آبان", "آذر", "دی", "بهمن", "اسفند",
+];
+
+/// Persian weekday names (Saturday first), mirroring [`WEEKDAY_NAMES_EN`].
+pub const WEEKDAY_NAMES_FA: [&str; 7] = [
+    "شنبه", "یکشنبه", "دوشنبه", "سه‌شنبه", "چهارشنبه", "پنجشنبه", "جمعه",
+];
+
+/// Persian short weekday names; the full words are already compact.
+pub const WEEKDAY_SHORT_FA: [&str; 7] = WEEKDAY_NAMES_FA;
 
 // -- Borkowski algorithm ---------------------------------------------------
 //

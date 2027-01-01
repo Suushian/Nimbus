@@ -440,6 +440,29 @@ breaks, a corner-up-left undo arrow instead of the full circular ↩, a
 crosshair with a smaller ring and longer ticks, and calendar tabs given
 more air above the body.
 
+Interface text lives in one table (`src/strings.rs`): a `Strings` per
+`Language` (English, Persian) with every chrome string, the enum labels
+and the Gregorian/Jalali weekday and month name tables. `Nimbus::strings()`
+resolves the current table from the persisted preference; the child views
+carry it in their snapshots, and persistent text fields get their
+placeholder re-pointed in `apply_language`. Calendar *conversion* stays
+in `jalali.rs`; only the names are language tables. Persian rendering
+leans on DirectWrite (shaping + bidi) on Windows. Model enum `label()`
+methods remain the canonical English wording — the table delegates to
+them rather than duplicating.
+
+The first-run onboarding flow (`src/onboarding.rs`) replaces the main
+pane while the persisted `onboarded` flag is false. It is a thin driver
+over the settings setters — language, theme, accent and calendar all
+apply live through the same paths and persistence as the settings panel,
+so the window re-themes under the card as the user picks — with Enter
+advancing and Esc stepping back via the root action handlers (the root
+pane tracks an onboarding focus handle so keys land while no text field
+is mounted). Legacy store files default `onboarded` to `true` through a
+field-level serde default, so upgrades never re-onboard anyone; fresh
+installs seed `false` from `Settings::default`. Settings → "Welcome
+setup" re-arms the flag to replay the flow.
+
 One consequence: a hover style on a wrapper can never re-tint a glyph
 inside it. The window-control buttons therefore track hover in
 `Nimbus::window_hover` and rebuild their glyphs in the hover colour — white

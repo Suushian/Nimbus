@@ -315,6 +315,15 @@ pub fn sparkle(color: impl Into<Hsla>, size: f32) -> Svg {
 
 // -- window chrome --------------------------------------------------------
 
+/// Five-point star — the GitHub star call-to-action in onboarding.
+pub fn star(color: impl Into<Hsla>, size: f32) -> Svg {
+    icon(
+        r#"<path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/>"#,
+        color,
+        size,
+    )
+}
+
 /// Horizontal bar — minimise.
 pub fn minimize(color: impl Into<Hsla>, size: f32) -> Svg {
     icon(r#"<path d="M5 12h14"/>"#, color, size)

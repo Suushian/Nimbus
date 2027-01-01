@@ -23,6 +23,7 @@ use crate::{
     content::label_tooltip,
     icons,
     model::{Project, ProjectId, Scope, Sort, View},
+    strings::Strings,
     theme::{self, Theme},
     text_field::TextField,
     ui::Nimbus,
@@ -46,6 +47,7 @@ enum SidebarHover {
 /// see `content::ListSnapshot` for why a snapshot rather than a borrow.
 struct SidebarSnapshot {
     theme: Theme,
+    strings: &'static Strings,
     scope: Scope,
     sort: Sort,
     sidebar_open: bool,
@@ -67,6 +69,7 @@ impl SidebarSnapshot {
         let (done, total) = parent.store.counts();
         Self {
             theme: parent.theme,
+            strings: parent.strings(),
             scope: parent.scope,
             sort: parent.sort,
             sidebar_open: parent.sidebar_open,
@@ -221,6 +224,14 @@ impl SidebarView {
                 field.set_colors(text, placeholder, caret, selection, cx)
             });
         }
+    }
+
+    /// Re-points the search box placeholder at the current interface
+    /// language (the field's colours come from `apply_theme`).
+    pub fn apply_language(&mut self, strings: &'static Strings, cx: &mut Context<Self>) {
+        self.search.update(cx, |field, cx| {
+            field.set_placeholder(strings.search_placeholder, cx);
+        });
     }
 }
 
@@ -377,7 +388,11 @@ fn view_button(_view_self: &SidebarView, snapshot: &SidebarSnapshot, view: View,
         .rounded_md()
         .cursor_pointer()
         .tooltip(label_tooltip(
-            format!("{} (Ctrl+{})", view.label(), view.index() as usize + 1),
+            format!(
+                "{} (Ctrl+{})",
+                snapshot.strings.view_label(view),
+                view.index() as usize + 1
+            ),
             theme,
         ))
         .when(!active, |el| el.hover(|style| style.bg(theme.panel_hi)))
@@ -506,7 +521,7 @@ fn projects_section(view: &SidebarView, snapshot: &SidebarSnapshot, cx: &mut Con
         .gap_0p5()
         .px_2()
         .pt_3()
-        .child(section_label("PROJECTS", theme))
+        .child(section_label(snapshot.strings.projects_section, theme))
         .children(
             snapshot
                 .projects
@@ -672,7 +687,7 @@ fn new_project_row(view: &SidebarView, snapshot: &SidebarSnapshot, cx: &mut Cont
             div()
                 .text_sm()
                 .text_color(theme.text_faint)
-                .child("New project"),
+                .child(snapshot.strings.new_project),
         )
         .with_spring(
             "new-project-bg",
@@ -702,9 +717,17 @@ fn daily_summary(snapshot: &SidebarSnapshot) -> impl IntoElement {
         .py_3()
         .border_t_1()
         .border_color(theme.border)
-        .child(section_label("TODAY", theme))
-        .child(summary_row("Completed today", completed_today.to_string(), theme))
-        .child(summary_row("Still open", open.to_string(), theme))
+        .child(section_label(snapshot.strings.today_section, theme))
+        .child(summary_row(
+            snapshot.strings.completed_today,
+            completed_today.to_string(),
+            theme,
+        ))
+        .child(summary_row(
+            snapshot.strings.still_open,
+            open.to_string(),
+            theme,
+        ))
         .child(
             div()
                 .mt_1()

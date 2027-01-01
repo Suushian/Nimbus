@@ -23,7 +23,7 @@ use gpui::{
 use crate::{
     components::section_label,
     icons,
-    model::DateFormat,
+    model::{DateFormat, Language},
     theme::{self, AccentPreset, Theme, ThemeMode},
     ui::Nimbus,
 };
@@ -71,6 +71,7 @@ fn settings_card(
     cx: &mut Context<Nimbus>,
 ) -> gpui::AnyElement {
     let settings = nimbus.store.settings();
+    let strings = nimbus.strings();
     let theme_index = match settings.theme_mode {
         ThemeMode::Dark => 0,
         ThemeMode::Light => 1,
@@ -84,6 +85,16 @@ fn settings_card(
         50 => 2,
         _ => 1,
     };
+    let language_index = match settings.language {
+        Language::English => 0,
+        Language::Persian => 1,
+    };
+    // Owned labels for the focus-length segments (built per language).
+    let focus_labels = [
+        strings.focus_minutes_label(15),
+        strings.focus_minutes_label(25),
+        strings.focus_minutes_label(50),
+    ];
 
     div()
         .id("settings-card")
@@ -126,7 +137,7 @@ fn settings_card(
                         .text_base()
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(theme.text)
-                        .child("Settings"),
+                        .child(strings.settings_title),
                 )
                 .child(
                     div()
@@ -145,7 +156,7 @@ fn settings_card(
                         .child(icons::close(theme.text_muted, 14.0)),
                 ),
         )
-        .child(div().mt(px(20.0)).child(section_label("APPEARANCE", theme)))
+        .child(div().mt(px(20.0)).child(section_label(strings.appearance_section, theme)))
         .child(
             div()
                 .mt(px(10.0))
@@ -153,13 +164,16 @@ fn settings_card(
                 .flex_col()
                 .gap(px(14.0))
                 .child(setting_row(
-                    "Theme",
+                    strings.theme_setting,
                     "",
                     theme,
                     segmented_control(
                         "theme-mode",
                         theme,
-                        &["Dark", "Light"],
+                        &[
+                            strings.theme_mode_name(ThemeMode::Dark),
+                            strings.theme_mode_name(ThemeMode::Light),
+                        ],
                         theme_index,
                         176.0,
                         cx,
@@ -176,14 +190,14 @@ fn settings_card(
                     ),
                 ))
                 .child(setting_row(
-                    "Accent",
+                    strings.accent_setting,
                     "",
                     theme,
                     accent_swatches(settings.accent, theme, cx),
                 )),
         )
         .child(div().my(px(20.0)).h(px(1.0)).bg(theme.border))
-        .child(div().child(section_label("GENERAL", theme)))
+        .child(div().child(section_label(strings.general_section, theme)))
         .child(
             div()
                 .mt(px(10.0))
@@ -191,13 +205,42 @@ fn settings_card(
                 .flex_col()
                 .gap(px(14.0))
                 .child(setting_row(
-                    "Default calendar",
+                    strings.language_setting,
+                    "",
+                    theme,
+                    segmented_control(
+                        "language",
+                        theme,
+                        &[
+                            Language::English.own_name(),
+                            Language::Persian.own_name(),
+                        ],
+                        language_index,
+                        176.0,
+                        cx,
+                        |this, idx, cx| {
+                            this.set_language(
+                                if idx == 1 {
+                                    Language::Persian
+                                } else {
+                                    Language::English
+                                },
+                                cx,
+                            );
+                        },
+                    ),
+                ))
+                .child(setting_row(
+                    strings.default_calendar,
                     "",
                     theme,
                     segmented_control(
                         "default-calendar",
                         theme,
-                        &["Shamsi", "Gregorian"],
+                        &[
+                            strings.date_format_label(DateFormat::Jalali),
+                            strings.date_format_label(DateFormat::Gregorian),
+                        ],
                         calendar_index,
                         196.0,
                         cx,
@@ -214,13 +257,17 @@ fn settings_card(
                     ),
                 ))
                 .child(setting_row(
-                    "Focus session",
-                    "Applies to the next session you start",
+                    strings.focus_session_setting,
+                    strings.focus_caption,
                     theme,
                     segmented_control(
                         "focus-length",
                         theme,
-                        &["15 min", "25 min", "50 min"],
+                        &[
+                            focus_labels[0].as_str(),
+                            focus_labels[1].as_str(),
+                            focus_labels[2].as_str(),
+                        ],
                         focus_index,
                         216.0,
                         cx,
@@ -230,8 +277,8 @@ fn settings_card(
                     ),
                 ))
                 .child(setting_row(
-                    "Film grain",
-                    "Analog noise laid over the whole window",
+                    strings.film_grain,
+                    strings.grain_caption,
                     theme,
                     switch("grain", theme, settings.grain, cx, |this, _, cx| {
                         let on = !this.store.settings().grain;
@@ -239,8 +286,8 @@ fn settings_card(
                     }),
                 ))
                 .child(setting_row(
-                    "Start with Windows",
-                    "Launch Nimbus when you sign in",
+                    strings.autostart_label,
+                    strings.autostart_caption,
                     theme,
                     switch(
                         "autostart",
@@ -249,6 +296,34 @@ fn settings_card(
                         cx,
                         |this, _, cx| this.toggle_autostart(cx),
                     ),
+                ))
+                .child(setting_row(
+                    strings.replay_setup_label,
+                    strings.replay_setup_caption,
+                    theme,
+                    div()
+                        .id("replay-setup")
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .px(px(14.0))
+                        .h(px(32.0))
+                        .rounded(px(9.0))
+                        .bg(theme.raised)
+                        .border_1()
+                        .border_color(theme.border)
+                        .text_sm()
+                        .text_color(theme.text_muted)
+                        .cursor_pointer()
+                        .hover(|style| style.text_color(theme.text))
+                        .active(|style| style.opacity(0.8))
+                        .on_click(cx.listener(
+                            |this, _: &ClickEvent, window: &mut Window, cx| {
+                                this.restart_onboarding(window, cx);
+                            },
+                        ))
+                        .child(strings.replay_setup_button)
+                        .into_any_element(),
                 )),
         )
         .child(
@@ -256,7 +331,7 @@ fn settings_card(
                 .mt(px(20.0))
                 .text_xs()
                 .text_color(theme.text_faint)
-                .child("Changes save immediately · Esc closes this panel"),
+                .child(strings.settings_footer),
         )
         .into_any_element()
 }
