@@ -677,6 +677,7 @@ fn task_title(
     cx: &mut Context<ListView>,
 ) -> gpui::AnyElement {
     div()
+        .id(("task-title", id))
         .truncate()
         .text_sm()
         .cursor_text()

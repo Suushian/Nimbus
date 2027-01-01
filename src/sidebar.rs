@@ -514,6 +514,7 @@ fn project_row(view: &SidebarView, snapshot: &SidebarSnapshot, project: &Project
         )
     } else {
         div()
+            .id(("project-name", id))
             .flex_1()
             .min_w_0()
             .truncate()
