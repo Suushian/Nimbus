@@ -9,8 +9,10 @@ mod content;
 mod icons;
 mod jalali;
 mod model;
+mod onboarding;
 mod settings;
 mod sidebar;
+mod strings;
 mod text_field;
 mod theme;
 mod win32;
@@ -23,12 +25,14 @@ use gpui::{
 use gpui_platform::application;
 
 use crate::text_field::{
-    Backspace, Copy, Cut, Delete, End, Home, Left, Paste, Right, SelectAll, SelectLeft, SelectRight,
+    Backspace, Copy, Cut, Delete, DeleteWordBack, DeleteWordForward, End, Home, Left, Paste,
+    RedoText, Right, SelectAll, SelectLeft, SelectRight, SelectWordLeft, SelectWordRight, UndoText,
+    WordLeft, WordRight,
 };
 use crate::ui::actions::{
-    ClearInput, CycleSort, FocusComposer, FocusSearch, NewProject, SubmitTask, ToggleSettings,
-    ToggleSidebar,
-    Undo, ViewDone, ViewInbox, ViewToday, ViewUpcoming,
+    ClearInput, CycleSort, DeleteFocusedTask, FocusComposer, FocusSearch, NavigateDown,
+    NavigateUp, NewProject, SubmitTask, ToggleFocusedTask, ToggleSettings, ToggleSidebar, Undo,
+    ViewDone, ViewInbox, ViewToday, ViewUpcoming,
 };
 use crate::ui::Nimbus;
 
@@ -37,7 +41,7 @@ fn main() {
         cx.bind_keys([
             // Text editing, shared by the composer and the search box.
             KeyBinding::new("backspace", Backspace, None),
-            KeyBinding::new("delete", Delete, None),
+            KeyBinding::new("delete", Delete, Some("TextField")),
             KeyBinding::new("left", Left, None),
             KeyBinding::new("right", Right, None),
             KeyBinding::new("shift-left", SelectLeft, None),
@@ -48,6 +52,19 @@ fn main() {
             KeyBinding::new("cmd-x", Cut, None),
             KeyBinding::new("home", Home, None),
             KeyBinding::new("end", End, None),
+            KeyBinding::new("ctrl-left", WordLeft, None),
+            KeyBinding::new("alt-left", WordLeft, None),
+            KeyBinding::new("ctrl-right", WordRight, None),
+            KeyBinding::new("alt-right", WordRight, None),
+            KeyBinding::new("ctrl-shift-left", SelectWordLeft, None),
+            KeyBinding::new("ctrl-shift-right", SelectWordRight, None),
+            KeyBinding::new("ctrl-backspace", DeleteWordBack, None),
+            KeyBinding::new("ctrl-delete", DeleteWordForward, None),
+            // Text undo/redo win over the app-level Undo while a field is
+            // focused, via the field's key context.
+            KeyBinding::new("cmd-z", UndoText, Some("TextField")),
+            KeyBinding::new("cmd-shift-z", RedoText, Some("TextField")),
+            KeyBinding::new("cmd-y", RedoText, Some("TextField")),
             // Composer.
             KeyBinding::new("enter", SubmitTask, None),
             KeyBinding::new("escape", ClearInput, None),
@@ -63,6 +80,11 @@ fn main() {
             KeyBinding::new("cmd-3", ViewUpcoming, None),
             KeyBinding::new("cmd-4", ViewDone, None),
             KeyBinding::new("cmd-,", ToggleSettings, None),
+            // Task-list keyboard navigation (inert while editing text).
+            KeyBinding::new("up", NavigateUp, None),
+            KeyBinding::new("down", NavigateDown, None),
+            KeyBinding::new("ctrl-enter", ToggleFocusedTask, None),
+            KeyBinding::new("delete", DeleteFocusedTask, None),
         ]);
 
         // Windows 11 22H2 and later get the Mica Alt material — the tabbed

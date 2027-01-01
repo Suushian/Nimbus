@@ -32,7 +32,7 @@ Just you and your day.
 
 ### Recommended — the Nimbus installer
 
-**[⬇ Nimbus-Setup-1.0.0.exe](https://github.com/Suushian/Test-App/releases/latest/download/Nimbus-Setup-1.0.0.exe)**
+**[⬇ Nimbus-Setup-2.0.0.exe](https://github.com/Suushian/Nimbus/releases/latest/download/Nimbus-Setup-2.0.0.exe)**
 
 The installer is Nimbus's own — a small GPUI binary that looks exactly like
 the app, not a generic wizard. You choose the install folder, it creates
@@ -90,17 +90,27 @@ every push publishes a build under **Actions → latest run → Artifacts →
 ### Dates, done right
 
 - **Due dates** shown as urgency-tinted badges: red when overdue, sky today, amber within three days, grey beyond. A task added in **Today** is due today; in **Upcoming**, tomorrow.
-- **Shamsi (Jalali) calendar by default**, with English labels throughout (`Today`, `Tomorrow`, `10 Dey 1405`) — toggle to Gregorian in the status bar. Storage is always Gregorian epoch days, so the toggle is pure display and your data never changes format.
+- **Shamsi (Jalali) calendar by default** — toggle to Gregorian in the status bar. Storage is always Gregorian epoch days, so the toggle is pure display and your data never changes format.
 - **Recurring tasks** — cycle **off → Daily → Weekly → Monthly** from any row's repeat button. Completing one keeps the finished instance in Done and spawns the next occurrence in the future.
 - **Focus mode** — start a 15/25/50-minute session on any open task: a large timer ring, pause/resume, complete or stop. <kbd>Esc</kbd> steps out. The timer only wakes while a session runs.
 
 ### Editing & organization
 
+- **Keyboard navigation** — <kbd>↑</kbd>/<kbd>↓</kbd> moves a cursor through
+  the task list (hovering or clicking syncs it), <kbd>Enter</kbd> renames the
+  selected task, <kbd>Ctrl</kbd>+<kbd>Enter</kbd> completes it and
+  <kbd>Delete</kbd> deletes it — no mouse needed. Icon-only buttons carry
+  tooltips, so every control explains itself on hover.
 - **Inline rename** — double-click any task or project name. <kbd>Enter</kbd> or clicking away saves, <kbd>Esc</kbd> cancels.
 - **Search** — <kbd>Ctrl</kbd>+<kbd>K</kbd> filters the current view live.
 - **Sorting** — Manual, Priority or Due date (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd>); completed tasks always sink to the bottom.
 - **Undo** — a deleted task waits for <kbd>Ctrl</kbd>+<kbd>Z</kbd>.
 - **Collapsible sidebar** — <kbd>Ctrl</kbd>+<kbd>B</kbd>, animated on a spring.
+
+### First-run setup & languages
+
+- **Welcome flow** — the first launch walks you through language, theme, accent colour and calendar in a few spring-animated steps, applies every choice live, and finishes with a recap (plus a friendly link to star the project on GitHub). Skip it any time; replay it from Settings → Welcome setup.
+- **English & فارسی** — the whole interface, including calendar names, switches language instantly from onboarding or Settings.
 
 ### Settings & themes
 
@@ -109,12 +119,14 @@ over the app. Everything applies — and saves — immediately:
 
 | Setting | Options |
 | --- | --- |
+| Language | English · فارسی |
 | Theme | Dark · Light |
 | Accent | Sky · Indigo · Violet · Rose · Amber · Emerald |
 | Default calendar | Shamsi · Gregorian |
 | Focus session | 15 · 25 · 50 minutes |
 | Film grain | On · Off |
 | Start with Windows | On · Off |
+| Welcome setup | Replay the first-run flow |
 
 ### Private by design
 
@@ -131,7 +143,7 @@ over the app. Everything applies — and saves — immediately:
 
 | Shortcut | Action |
 | --- | --- |
-| <kbd>Enter</kbd> | Add the task in the composer |
+| <kbd>Enter</kbd> | Add the task in the composer · rename the selected task when not typing |
 | <kbd>Esc</kbd> | Close settings · cancel a rename · clear the focused field · leave focus mode |
 | <kbd>Ctrl</kbd>, | Open settings |
 | <kbd>Ctrl</kbd>+<kbd>N</kbd> | Focus the composer |
@@ -140,12 +152,18 @@ over the app. Everything applies — and saves — immediately:
 | <kbd>Ctrl</kbd>+<kbd>1</kbd>–<kbd>4</kbd> | Inbox / Today / Upcoming / Done |
 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>N</kbd> | New project |
 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd> | Cycle sort order |
-| <kbd>Ctrl</kbd>+<kbd>Z</kbd> | Undo the last delete |
+| <kbd>↑</kbd> / <kbd>↓</kbd> | Move the task cursor |
+| <kbd>Ctrl</kbd>+<kbd>Enter</kbd> | Complete / uncomplete the selected task |
+| <kbd>Delete</kbd> | Delete the selected task (not while typing) |
+| <kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> | Undo / redo text while typing · undo the last task delete elsewhere |
 
 Inside any text field the usual editing keys work: arrows,
 <kbd>Shift</kbd>+arrows to select, <kbd>Ctrl</kbd>+<kbd>A</kbd>/<kbd>C</kbd>/<kbd>V</kbd>/<kbd>X</kbd>,
 <kbd>Home</kbd>/<kbd>End</kbd> — including the same glyph pop-in and gliding
-caret the whole app uses.
+caret the whole app uses. Word-wise editing works too:
+<kbd>Ctrl</kbd>+arrows jump by word, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+arrows
+select by word, <kbd>Ctrl</kbd>+<kbd>Backspace</kbd>/<kbd>Delete</kbd> removes
+a word, and double-clicking selects the word under the pointer.
 
 ---
 

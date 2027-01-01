@@ -34,14 +34,18 @@ use gpui::{Hsla, Svg, Styled, px};
 /// `text_color`.
 const MASK_STROKE: &str = "#000000";
 
-/// Rendered stroke weight, in device pixels, that every glyph aims for.
+/// Rendered stroke weight in device pixels for a glyph of `size` px.
 ///
-/// A fixed `stroke-width` in viewBox units is the usual mistake: at 24 units it
-/// looks right, but the same document drawn at 12px renders a 1px hairline that
-/// disappears against a dark surface. Scaling the viewBox stroke by the render
-/// size keeps the *optical* weight constant, so a 12px glyph and a 44px glyph
-/// are equally legible.
-const TARGET_STROKE: f32 = 2.1;
+/// Optical sizing, not a constant: a fixed 2.1px stroke that reads well at
+/// 44px closes up the counters of an 11px glyph (a knob's hole, an
+/// arrowhead's notch) into blobs, while a fixed viewBox width vanishes at
+/// small sizes. So the target grows with the glyph — floored at 1.25px so
+/// the smallest status-bar icons stay present, capped at 2.75px so large
+/// empty-state glyphs stay drawn rather than outlined in bold.
+fn stroke_for(size: f32) -> f32 {
+    let target_px = (size * 0.09).clamp(1.25, 2.75);
+    (24.0 * target_px / size).clamp(1.2, 4.2)
+}
 
 /// The SVG document for a glyph body at a given stroke weight, cached.
 ///
@@ -84,7 +88,7 @@ fn icon_document(body: &'static str, stroke: f32) -> Arc<str> {
 
 fn icon(body: &'static str, color: impl Into<Hsla>, size: f32) -> Svg {
     let color = color.into();
-    let stroke = (24.0 * TARGET_STROKE / size).clamp(1.2, 4.2);
+    let stroke = stroke_for(size);
     let document = icon_document(body, stroke);
     gpui::svg()
         .data(document.as_bytes())
@@ -125,8 +129,8 @@ pub fn sun(color: impl Into<Hsla>, size: f32) -> Svg {
 pub fn calendar(color: impl Into<Hsla>, size: f32) -> Svg {
     icon(
         concat!(
-            r#"<rect x="3" y="5" width="18" height="16" rx="3"/>"#,
-            r#"<path d="M8 3v4M16 3v4M3 11h18"/>"#,
+            r#"<rect x="3" y="6" width="18" height="15" rx="3"/>"#,
+            r#"<path d="M8 3v5M16 3v5M3 11h18"/>"#,
         ),
         color,
         size,
@@ -169,7 +173,7 @@ pub fn sidebar(color: impl Into<Hsla>, size: f32) -> Svg {
 /// Two-way arrow — cycle the sort order.
 pub fn sort(color: impl Into<Hsla>, size: f32) -> Svg {
     icon(
-        r#"<path d="M7 4v16M7 20l-3-3M7 20l3-3M17 20V4M17 4l-3 3M17 4l3 3"/>"#,
+        r#"<path d="M7 5v14M7 19l-3-3M7 19l3-3M17 19V5M17 5l-3 3M17 5l3 3"/>"#,
         color,
         size,
     )
@@ -208,7 +212,10 @@ pub fn close(color: impl Into<Hsla>, size: f32) -> Svg {
 /// Curved arrow — undo.
 pub fn undo(color: impl Into<Hsla>, size: f32) -> Svg {
     icon(
-        r#"<path d="M3 7v6h6"/><path d="M3.51 13a9 9 0 1 0 2.13-9.36L3 7"/>"#,
+        concat!(
+            r#"<path d="M9 14l-5-5 5-5"/>"#,
+            r#"<path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5 5.5 5.5 0 0 1-5.5 5.5H10"/>"#,
+        ),
         color,
         size,
     )
@@ -239,7 +246,7 @@ pub fn more(color: impl Into<Hsla>, size: f32) -> Svg {
 /// Clock — due dates.
 pub fn clock(color: impl Into<Hsla>, size: f32) -> Svg {
     icon(
-        r#"<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>"#,
+        r#"<circle cx="12" cy="12" r="9"/><path d="M12 8v4l2.5 1.5"/>"#,
         color,
         size,
     )
@@ -281,7 +288,7 @@ pub fn repeat(color: impl Into<Hsla>, size: f32) -> Svg {
 /// Crosshair — focus mode.
 pub fn crosshair(color: impl Into<Hsla>, size: f32) -> Svg {
     icon(
-        r#"<circle cx="12" cy="12" r="9"/><path d="M21 12h-3M6 12H3M12 3v3M12 21v-3"/>"#,
+        r#"<circle cx="12" cy="12" r="7"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>"#,
         color,
         size,
     )
@@ -308,6 +315,15 @@ pub fn sparkle(color: impl Into<Hsla>, size: f32) -> Svg {
 
 // -- window chrome --------------------------------------------------------
 
+/// Five-point star — the GitHub star call-to-action in onboarding.
+pub fn star(color: impl Into<Hsla>, size: f32) -> Svg {
+    icon(
+        r#"<path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/>"#,
+        color,
+        size,
+    )
+}
+
 /// Horizontal bar — minimise.
 pub fn minimize(color: impl Into<Hsla>, size: f32) -> Svg {
     icon(r#"<path d="M5 12h14"/>"#, color, size)
@@ -323,8 +339,8 @@ pub fn maximize(color: impl Into<Hsla>, size: f32) -> Svg {
 pub fn sliders(color: impl Into<Hsla>, size: f32) -> Svg {
     icon(
         concat!(
-            r#"<path d="M3 6h9.5M17.5 6H21M3 12h2.5M10.5 12H21M3 18h6.5M14.5 18H21"/>"#,
-            r#"<circle cx="15" cy="6" r="2.5"/><circle cx="8" cy="12" r="2.5"/><circle cx="12" cy="18" r="2.5"/>"#,
+            r#"<path d="M3 6h8.4M18.6 6H21M3 12h2.4M12.6 12H21M3 18h5.4M15.6 18H21"/>"#,
+            r#"<circle cx="15" cy="6" r="2.9"/><circle cx="9" cy="12" r="2.9"/><circle cx="12" cy="18" r="2.9"/>"#,
         ),
         color,
         size,

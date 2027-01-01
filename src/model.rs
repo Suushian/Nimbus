@@ -57,6 +57,29 @@ impl Priority {
     }
 }
 
+/// Interface language. `English` is the default (and the fallback for
+/// store files written before the preference existed); `Persian` selects
+/// the `crate::strings` Persian table. Calendar *names* follow the same
+/// choice — see `DueDate::label_lang`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Language {
+    #[default]
+    English,
+    Persian,
+}
+
+impl Language {
+    /// The language's own name for itself, shown on the onboarding
+    /// language cards regardless of the current interface language.
+    pub fn own_name(self) -> &'static str {
+        match self {
+            Language::English => "English",
+            Language::Persian => "فارسی",
+        }
+    }
+}
+
 /// Which calendar due dates are displayed in. Storage is always Gregorian
 /// epoch days; this only changes formatting (see `crate::jalali`).
 ///
@@ -141,44 +164,56 @@ impl DueDate {
 
     /// A short human label, e.g. `Today`, `Overdue 2d`, `Fri`, `12 Mar`.
     pub fn label(self) -> String {
+        self.label_lang(Language::English)
+    }
+
+    /// [`DueDate::label`] in the interface language: relative words and
+    /// the weekday/month name tables follow `lang` (see `crate::strings`).
+    pub fn label_lang(self, lang: Language) -> String {
+        let strings = crate::strings::Strings::for_lang(lang);
         let delta = self.0 - today();
         match delta {
-            i64::MIN..=-2 => format!("Overdue {}d", -delta),
-            -1 => "Yesterday".to_string(),
-            0 => "Today".to_string(),
-            1 => "Tomorrow".to_string(),
-            2..=6 => WEEKDAYS_SHORT[weekday(self.0) as usize].to_string(),
+            i64::MIN..=-2 => strings.overdue_label((-delta) as u32),
+            -1 => strings.due_yesterday.to_string(),
+            0 => strings.due_today.to_string(),
+            1 => strings.due_tomorrow.to_string(),
+            2..=6 => strings.weekday_short_sun[weekday(self.0) as usize].to_string(),
             _ => {
                 let (_year, month, day) = civil_from_days(self.0);
-                format!("{} {}", day, MONTHS_SHORT[(month - 1) as usize])
+                format!("{} {}", day, strings.month_short_greg[(month - 1) as usize])
             }
         }
     }
 
     /// The badge label in the chosen calendar: relative labels stay relative
     /// (`Today`, `Tomorrow`, `Overdue 2d`) and absolute dates switch
-    /// calendars (Shamsi month names are English transliterations).
+    /// calendars (Shamsi month names follow the interface language).
     pub fn label_fmt(self, format: DateFormat) -> String {
+        self.label_fmt_lang(format, Language::English)
+    }
+
+    pub fn label_fmt_lang(self, format: DateFormat, lang: Language) -> String {
         match format {
-            DateFormat::Gregorian => self.label(),
-            DateFormat::Jalali => self.label_shamsi(),
+            DateFormat::Gregorian => self.label_lang(lang),
+            DateFormat::Jalali => self.label_shamsi_lang(lang),
         }
     }
 
-    fn label_shamsi(self) -> String {
+    fn label_shamsi_lang(self, lang: Language) -> String {
+        let strings = crate::strings::Strings::for_lang(lang);
         let delta = self.0 - today();
         match delta {
-            i64::MIN..=-2 => format!("Overdue {}d", -delta),
-            -1 => "Yesterday".to_string(),
-            0 => "Today".to_string(),
-            1 => "Tomorrow".to_string(),
-            2..=6 => crate::jalali::WEEKDAY_SHORT_EN[fa_weekday_index(self.0)].to_string(),
+            i64::MIN..=-2 => strings.overdue_label((-delta) as u32),
+            -1 => strings.due_yesterday.to_string(),
+            0 => strings.due_today.to_string(),
+            1 => strings.due_tomorrow.to_string(),
+            2..=6 => strings.jalali_weekday_short[fa_weekday_index(self.0)].to_string(),
             _ => {
                 let date = crate::jalali::from_epoch_days(self.0);
                 format!(
                     "{} {}",
                     date.day,
-                    crate::jalali::MONTH_NAMES_EN[(date.month - 1) as usize]
+                    strings.jalali_months[(date.month - 1) as usize]
                 )
             }
         }
@@ -380,6 +415,22 @@ pub struct Settings {
     pub grain: bool,
     /// Launch at Windows sign-in (the HKCU `Run` registry key).
     pub autostart: bool,
+    /// Interface language (see [`Language`]).
+    pub language: Language,
+    /// Whether the first-run welcome/setup flow has been completed.
+    /// Files written before onboarding existed default to `true` (see the
+    /// field attribute) so existing users are never re-onboarded on
+    /// upgrade; a fresh install seeds `false` via [`Settings::default`].
+    #[serde(default = "default_onboarded")]
+    pub onboarded: bool,
+}
+
+/// Serde fallback for store files that predate the onboarding flag: those
+/// installs were set up long before the flow existed, so they count as
+/// already onboarded. Fresh installs never hit this — `Settings::default`
+/// carries `false` explicitly.
+fn default_onboarded() -> bool {
+    true
 }
 
 impl Default for Settings {
@@ -390,6 +441,8 @@ impl Default for Settings {
             focus_minutes: 25,
             grain: true,
             autostart: false,
+            language: Language::English,
+            onboarded: false,
         }
     }
 }
@@ -888,46 +941,25 @@ fn fa_weekday_index(days: i64) -> usize {
     ((weekday(days) + 1) % 7) as usize
 }
 
-const WEEKDAYS: [&str; 7] = [
-    "Sunday",
-    "Monday",
-    "Tuesday",
-    "Wednesday",
-    "Thursday",
-    "Friday",
-    "Saturday",
-];
-
-const WEEKDAYS_SHORT: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-
-const MONTHS_SHORT: [&str; 12] = [
-    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-];
-
-const MONTHS: [&str; 12] = [
-    "January",
-    "February",
-    "March",
-    "April",
-    "May",
-    "June",
-    "July",
-    "August",
-    "September",
-    "October",
-    "November",
-    "December",
-];
+// Weekday/month name tables for both languages live in `crate::strings`
+// (`weekday_full_sun`, `month_full_greg`, …); the Jalali tables are split
+// between `crate::jalali` (canonical arrays) and `crate::strings`.
 
 /// A human readable label for today, e.g. `Tuesday, 30 December`.
 pub fn date_label() -> String {
+    date_label_lang(Language::English)
+}
+
+/// [`date_label`] in the interface language.
+pub fn date_label_lang(lang: Language) -> String {
+    let strings = crate::strings::Strings::for_lang(lang);
     let days = today();
     let (_year, month, day) = civil_from_days(days);
     format!(
         "{}, {} {}",
-        WEEKDAYS[weekday(days) as usize],
+        strings.weekday_full_sun[weekday(days) as usize],
         day,
-        MONTHS[(month - 1) as usize]
+        strings.month_full_greg[(month - 1) as usize]
     )
 }
 
@@ -1095,20 +1127,38 @@ mod tests {
         assert!(!store.rename_project(id, "  "), "blank reverts");
         assert_eq!(store.projects[0].name, "Beta");
     }
+
+    #[test]
+    fn pre_onboarding_settings_count_as_onboarded() {
+        // A store file written before the language/onboarding settings
+        // existed must not re-onboard an existing user on upgrade, and
+        // must land on the historical English UI.
+        let settings: Settings = serde_json::from_str("{}").expect("empty settings object");
+        assert!(settings.onboarded, "legacy files count as already set up");
+        assert_eq!(settings.language, Language::English);
+        // ...while a fresh install (seeded from Default) starts un-onboarded.
+        assert!(!Settings::default().onboarded);
+    }
 }
 
 /// Today's label in the chosen calendar, e.g. `Thursday, 10 Dey 1405`.
 pub fn date_label_fmt(format: DateFormat) -> String {
+    date_label_fmt_lang(format, Language::English)
+}
+
+/// [`date_label_fmt`] in the interface language.
+pub fn date_label_fmt_lang(format: DateFormat, lang: Language) -> String {
     match format {
-        DateFormat::Gregorian => date_label(),
+        DateFormat::Gregorian => date_label_lang(lang),
         DateFormat::Jalali => {
+            let strings = crate::strings::Strings::for_lang(lang);
             let days = today();
             let date = crate::jalali::from_epoch_days(days);
             format!(
                 "{}, {} {} {}",
-                crate::jalali::WEEKDAY_NAMES_EN[fa_weekday_index(days)],
+                strings.jalali_weekday_full[fa_weekday_index(days)],
                 date.day,
-                crate::jalali::MONTH_NAMES_EN[(date.month - 1) as usize],
+                strings.jalali_months[(date.month - 1) as usize],
                 date.year,
             )
         }

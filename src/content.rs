@@ -15,8 +15,9 @@
 use std::time::Instant;
 
 use gpui::{
-    Animation, AnimationExt as _, AnimationPhase, App, ClickEvent, Context, Entity, Focusable,
-    MouseDownEvent, Render, SpringAnimation, Window, div, ease_out_quint, prelude::*, px,
+    Animation, AnimationExt as _, AnimationPhase, App, AppContext, ClickEvent, Context, Entity,
+    Focusable, MouseDownEvent, Render, ScrollHandle, SharedString, SpringAnimation, Window, div,
+    ease_out_quint, prelude::*, px,
 };
 
 use crate::{
@@ -27,6 +28,7 @@ use crate::{
     icons,
     model::{self, Project, Scope, Task, TaskId, View},
     text_field::TextField,
+    strings::Strings,
     theme::{self, Theme},
     ui::Nimbus,
 };
@@ -76,6 +78,7 @@ pub(crate) fn render(
 /// are separate views and are not re-rendered.
 fn focus_view(nimbus: &Nimbus, cx: &mut Context<Nimbus>) -> gpui::AnyElement {
     let theme = nimbus.theme;
+    let strings = nimbus.strings();
     let session = nimbus.focus.as_ref().expect("render checks focus first");
     let now = Instant::now();
     let remaining = session.remaining(now);
@@ -85,11 +88,11 @@ fn focus_view(nimbus: &Nimbus, cx: &mut Context<Nimbus>) -> gpui::AnyElement {
     };
     let finished = session.is_finished();
     let status = if finished {
-        "Session complete"
+        strings.session_complete
     } else if session.is_paused() {
-        "Paused"
+        strings.paused
     } else {
-        "Focusing"
+        strings.focusing
     };
 
     div()
@@ -118,9 +121,9 @@ fn focus_view(nimbus: &Nimbus, cx: &mut Context<Nimbus>) -> gpui::AnyElement {
                     div()
                         .text_sm()
                         .text_color(theme.text_muted)
-                        .child(format!(
-                            "{status} · {} min session",
-                            nimbus.store.settings().focus_minutes
+                        .child(strings.session_line(
+                            status,
+                            nimbus.store.settings().focus_minutes,
                         )),
                 )
                 .child(
@@ -131,9 +134,9 @@ fn focus_view(nimbus: &Nimbus, cx: &mut Context<Nimbus>) -> gpui::AnyElement {
                         .mt_2()
                         .when(!finished, |el| {
                             let (icon, label) = if session.is_paused() {
-                                (icons::play(theme.text, 13.0), "Resume")
+                                (icons::play(theme.text, 13.0), strings.resume)
                             } else {
-                                (icons::pause(theme.text, 13.0), "Pause")
+                                (icons::pause(theme.text, 13.0), strings.pause_btn)
                             };
                             el.child(focus_button(
                                 "focus-pause",
@@ -148,7 +151,7 @@ fn focus_view(nimbus: &Nimbus, cx: &mut Context<Nimbus>) -> gpui::AnyElement {
                             el.child(focus_button(
                                 "focus-again",
                                 icons::play(theme.text, 13.0),
-                                "Again",
+                                strings.again,
                                 theme,
                                 cx,
                                 |this, _, cx| this.restart_focus(cx),
@@ -157,7 +160,7 @@ fn focus_view(nimbus: &Nimbus, cx: &mut Context<Nimbus>) -> gpui::AnyElement {
                         .child(focus_button(
                             "focus-complete",
                             icons::check(theme.text, 13.0),
-                            "Complete task",
+                            strings.complete_task,
                             theme,
                             cx,
                             |this, window, cx| this.complete_focused(window, cx),
@@ -165,7 +168,7 @@ fn focus_view(nimbus: &Nimbus, cx: &mut Context<Nimbus>) -> gpui::AnyElement {
                         .child(focus_button(
                             "focus-stop",
                             icons::close(theme.text_muted, 12.0),
-                            "Stop",
+                            strings.stop_btn,
                             theme,
                             cx,
                             |this, _, cx| this.stop_focus(cx),
@@ -252,11 +255,15 @@ fn header(nimbus: &Nimbus) -> impl IntoElement {
                             theme.text_muted
                         })
                         .child(if all_clear {
-                            format!("All clear — {done} of {total} done")
+                            nimbus.strings().all_clear_line(done, total)
                         } else {
-                            format!(
-                                "{} · {done} of {total} done",
-                                model::date_label_fmt(nimbus.store.date_format())
+                            nimbus.strings().progress_line(
+                                &model::date_label_fmt_lang(
+                                    nimbus.store.date_format(),
+                                    nimbus.strings().lang,
+                                ),
+                                done,
+                                total,
                             )
                         }),
                 ),
@@ -300,7 +307,10 @@ fn composer(nimbus: &Nimbus, window: &mut Window, cx: &mut Context<Nimbus>) -> i
                     .text_xs()
                     .text_color(theme.accent_text)
                     .child(icons::clock(theme.accent_text, 11.0))
-                    .child(due.label_fmt(nimbus.store.date_format())),
+                    .child(due.label_fmt_lang(
+                        nimbus.store.date_format(),
+                        nimbus.strings().lang,
+                    )),
             )
         })
         .child(add_button(nimbus, has_text, cx))
@@ -368,6 +378,7 @@ fn add_button(nimbus: &Nimbus, ready: bool, cx: &mut Context<Nimbus>) -> impl In
 /// row's element tree *and* the rest of the window on each hover frame.
 struct ListSnapshot {
     theme: Theme,
+    strings: &'static Strings,
     scope: Scope,
     query: String,
     date_format: model::DateFormat,
@@ -379,6 +390,7 @@ impl ListSnapshot {
     fn from_parent(parent: &Nimbus) -> Self {
         Self {
             theme: parent.theme,
+            strings: parent.strings(),
             scope: parent.scope,
             query: parent.query.clone(),
             date_format: parent.store.date_format(),
@@ -397,6 +409,13 @@ impl ListSnapshot {
 pub struct ListView {
     parent: Entity<Nimbus>,
     hover: Option<TaskId>,
+    /// Task under the keyboard cursor (↑/↓), highlighted like a hover.
+    /// Hovering or clicking a row moves it too, so mouse and keyboard
+    /// always agree on "the current task".
+    cursor: Option<TaskId>,
+    /// Scroll position of the list, so keyboard navigation can bring the
+    /// cursor row back into view.
+    scroll: ScrollHandle,
     /// Task currently being renamed inline, if any.
     editing: Option<TaskId>,
     /// The inline editor for `editing`, kept alive across renders while
@@ -409,12 +428,17 @@ impl ListView {
         Self {
             parent,
             hover: None,
+            cursor: None,
+            scroll: ScrollHandle::new(),
             editing: None,
             editor: None,
         }
     }
 
     fn set_hover(&mut self, target: TaskId, hovered: bool, cx: &mut Context<Self>) {
+        if hovered {
+            self.cursor = Some(target);
+        }
         let next = if hovered {
             Some(target)
         } else if self.hover == Some(target) {
@@ -437,9 +461,73 @@ impl ListView {
             .is_some_and(|field| field.read(cx).is_focused(window))
     }
 
+    /// The task under the keyboard cursor, if any.
+    pub fn cursor_task(&self) -> Option<TaskId> {
+        self.cursor
+    }
+
+    fn visible_tasks(&self, cx: &App) -> Vec<Task> {
+        let parent = self.parent.read(cx);
+        parent
+            .store
+            .visible(parent.scope, parent.sort, &parent.query)
+    }
+
+    /// Index of the cursor task within the currently visible list.
+    pub fn cursor_index(&self, cx: &App) -> Option<usize> {
+        let cursor = self.cursor?;
+        self.visible_tasks(cx)
+            .iter()
+            .position(|task| task.id == cursor)
+    }
+
+    fn place_cursor(&mut self, tasks: &[Task], index: usize, cx: &mut Context<Self>) {
+        if tasks.is_empty() {
+            self.cursor = None;
+        } else {
+            let index = index.min(tasks.len() - 1);
+            self.cursor = Some(tasks[index].id);
+            self.scroll.scroll_to_item(index);
+        }
+        cx.notify();
+    }
+
+    /// Moves the keyboard cursor by `delta` rows within the visible list,
+    /// starting at the first (or last, going up) row when unset.
+    pub fn move_cursor(&mut self, delta: i32, cx: &mut Context<Self>) {
+        let tasks = self.visible_tasks(cx);
+        if tasks.is_empty() {
+            self.cursor = None;
+            cx.notify();
+            return;
+        }
+        let current = self
+            .cursor
+            .and_then(|id| tasks.iter().position(|task| task.id == id));
+        let next = match current {
+            Some(index) => (index as i32 + delta).clamp(0, tasks.len() as i32 - 1) as usize,
+            None => {
+                if delta < 0 {
+                    tasks.len() - 1
+                } else {
+                    0
+                }
+            }
+        };
+        self.place_cursor(&tasks, next, cx);
+    }
+
+    /// Puts the cursor on a specific visible index (clamped), scrolling it
+    /// into view. Used after deleting the cursor row so the cursor lands on
+    /// whatever took its place.
+    pub fn set_cursor_index(&mut self, index: usize, cx: &mut Context<Self>) {
+        let tasks = self.visible_tasks(cx);
+        self.place_cursor(&tasks, index, cx);
+    }
+
     /// Opens the inline editor on a task, seeded with its current title
     /// (fully selected). An edit already in progress is committed first.
-    fn begin_edit(&mut self, id: TaskId, window: &mut Window, cx: &mut Context<ListView>) {
+    pub(crate) fn begin_edit(&mut self, id: TaskId, window: &mut Window, cx: &mut Context<ListView>) {
         if self.editing == Some(id) {
             return;
         }
@@ -523,37 +611,41 @@ impl Render for ListView {
 fn list(view: &ListView, snapshot: &ListSnapshot, cx: &mut Context<ListView>) -> gpui::AnyElement {
     let tasks = &snapshot.tasks;
 
-    let body = if tasks.is_empty() {
-        empty_state_for(snapshot)
+    // Rows are direct children of the scroll container (with a trailing
+    // spacer for bottom padding) so the ScrollHandle can address them by
+    // index for keyboard navigation.
+    let mut container = div()
+        .id("task-list")
+        .track_scroll(&view.scroll)
+        .flex_1()
+        .min_h_0()
+        .mt_3()
+        .flex()
+        .flex_col()
+        .gap_0p5()
+        .overflow_y_scroll();
+
+    if tasks.is_empty() {
+        container = container.child(empty_state_for(snapshot));
     } else {
-        div()
-            .flex()
-            .flex_col()
-            .gap_0p5()
-            .pb_4()
+        container = container
             .children(
                 tasks
                     .iter()
                     .map(|task| row(view, snapshot, task, cx).into_any_element())
                     .collect::<Vec<_>>(),
             )
-            .into_any_element()
-    };
+            .child(div().h(px(16.0)));
+    }
 
-    div()
-        .id("task-list")
-        .flex_1()
-        .min_h_0()
-        .mt_3()
-        .overflow_y_scroll()
-        .child(body)
-        .into_any_element()
+    container.into_any_element()
 }
 
 fn row(view: &ListView, snapshot: &ListSnapshot, task: &Task, cx: &mut Context<ListView>) -> impl IntoElement {
     let theme = snapshot.theme;
     let id = task.id;
     let hovered = view.hover == Some(id);
+    let keyboard_cursor = view.cursor == Some(id);
     let project = task
         .project
         .and_then(|pid| snapshot.projects.iter().find(|project| project.id == pid));
@@ -567,7 +659,7 @@ fn row(view: &ListView, snapshot: &ListSnapshot, task: &Task, cx: &mut Context<L
             cx,
         )
     } else {
-        task_title(id, task, theme, cx)
+        task_title(id, task, theme, snapshot.strings, cx)
     };
 
     div()
@@ -594,6 +686,7 @@ fn row(view: &ListView, snapshot: &ListSnapshot, task: &Task, cx: &mut Context<L
                 .cursor_pointer()
                 .on_click(cx.listener(
                     move |this, _: &ClickEvent, window: &mut Window, cx: &mut Context<ListView>| {
+                        this.cursor = Some(id);
                         let parent = this.parent.clone();
                         parent.update(cx, |nimbus, cx| nimbus.toggle(id, window, cx));
                     },
@@ -631,18 +724,36 @@ fn row(view: &ListView, snapshot: &ListSnapshot, task: &Task, cx: &mut Context<L
                         snapshot.date_format,
                         task.recurrence,
                         theme,
+                        snapshot.strings.lang,
                     ))
                 })
                 .when(!task.done, |el| {
-                    el.child(row_focus_button(id, hovered, theme, cx))
+                    el.child(row_focus_button(id, hovered, theme, snapshot.strings, cx))
                 })
-                .child(repeat_button(id, task.recurrence, hovered, theme, cx))
-                .child(priority_button(id, task.priority, theme, cx))
-                .child(delete_button(id, hovered, theme, cx))
+                .child(repeat_button(
+                    id,
+                    task.recurrence,
+                    hovered,
+                    theme,
+                    snapshot.strings,
+                    cx,
+                ))
+                .child(priority_button(
+                    id,
+                    task.priority,
+                    theme,
+                    snapshot.strings,
+                    cx,
+                ))
+                .child(delete_button(id, hovered, theme, snapshot.strings, cx))
                 .with_spring(
                     ("row-bg", id),
                     SpringAnimation::new(theme::SPRING_SMOOTH).with_epsilon(theme::SPRING_EPSILON)
-                        .to(AnimationPhase(if hovered { 1.0 } else { 0.0 })),
+                        .to(AnimationPhase(if hovered || keyboard_cursor {
+                        1.0
+                    } else {
+                        0.0
+                    })),
                     move |el, phase| el.bg(theme.panel_hi.opacity(phase.0.clamp(0.0, 1.0))),
                 ),
         )
@@ -688,6 +799,7 @@ fn task_title(
     id: TaskId,
     task: &Task,
     theme: Theme,
+    strings: &'static Strings,
     cx: &mut Context<ListView>,
 ) -> gpui::AnyElement {
     div()
@@ -709,16 +821,59 @@ fn task_title(
                 }
             },
         ))
+        .tooltip(label_tooltip(strings.double_click_rename, theme))
         .child(task.title.clone())
         .into_any_element()
+}
+
+/// A one-line tooltip for icon-only controls: the same panel/border
+/// tokens as the surfaces underneath, so it reads as part of the window.
+struct LabelTooltip {
+    text: SharedString,
+    theme: Theme,
+}
+
+impl Render for LabelTooltip {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .px_2()
+            .py_1()
+            .rounded_sm()
+            .bg(self.theme.panel_hi)
+            .border_1()
+            .border_color(self.theme.border_strong)
+            .shadow(vec![gpui::BoxShadow::new(
+                px(0.0),
+                px(4.0),
+                self.theme.shade.opacity(0.5),
+            )
+            .blur_radius(px(12.0))])
+            .child(div().text_xs().text_color(self.theme.text).child(self.text.clone()))
+    }
+}
+
+pub(crate) fn label_tooltip(
+    text: impl Into<SharedString>,
+    theme: Theme,
+) -> impl Fn(&mut Window, &mut App) -> gpui::AnyView + 'static {
+    let text: SharedString = text.into();
+    move |_, cx| {
+        cx.new(|_| LabelTooltip {
+            text: text.clone(),
+            theme,
+        })
+        .into()
+    }
 }
 
 fn priority_button(
     id: TaskId,
     priority: model::Priority,
     theme: Theme,
+    strings: &'static Strings,
     cx: &mut Context<ListView>,
 ) -> impl IntoElement {
+    let priority_name = strings.priority_name(priority);
     div()
         .id(("priority", id))
         .flex()
@@ -733,6 +888,10 @@ fn priority_button(
             let parent = this.parent.clone();
             parent.update(cx, |nimbus, cx| nimbus.cycle_priority(id, window, cx));
         }))
+        .tooltip(label_tooltip(
+            strings.priority_tooltip(priority_name),
+            theme,
+        ))
         .child(priority_dot(priority, theme))
 }
 
@@ -743,6 +902,7 @@ fn row_focus_button(
     id: TaskId,
     hovered: bool,
     theme: Theme,
+    strings: &'static Strings,
     cx: &mut Context<ListView>,
 ) -> impl IntoElement {
     div()
@@ -762,6 +922,7 @@ fn row_focus_button(
                 parent.update(cx, |nimbus, cx| nimbus.start_focus(id, cx));
             }
         }))
+        .tooltip(label_tooltip(strings.focus_tooltip, theme))
         .child(icons::crosshair(theme.text_muted, 13.0))
 }
 
@@ -773,6 +934,7 @@ fn repeat_button(
     recurrence: Option<model::Recurrence>,
     hovered: bool,
     theme: Theme,
+    strings: &'static Strings,
     cx: &mut Context<ListView>,
 ) -> impl IntoElement {
     let active = recurrence.is_some();
@@ -795,6 +957,10 @@ fn repeat_button(
                 parent.update(cx, |nimbus, cx| nimbus.cycle_recurrence(id, window, cx));
             }
         }))
+        .tooltip(label_tooltip(
+            strings.repeat_tooltip(strings.recurrence_label_opt(recurrence)),
+            theme,
+        ))
         .child(icons::repeat(color, 13.0))
 }
 
@@ -802,6 +968,7 @@ fn delete_button(
     id: TaskId,
     hovered: bool,
     theme: Theme,
+    strings: &'static Strings,
     cx: &mut Context<ListView>,
 ) -> impl IntoElement {
     div()
@@ -822,6 +989,7 @@ fn delete_button(
                 parent.update(cx, |nimbus, cx| nimbus.delete(id, window, cx));
             }
         }))
+        .tooltip(label_tooltip(strings.delete_tooltip, theme))
         .with_spring(
             ("row-delete", id),
             SpringAnimation::new(theme::SPRING_SNAPPY).with_epsilon(theme::SPRING_EPSILON)
@@ -840,8 +1008,8 @@ fn empty_state_for(snapshot: &ListSnapshot) -> gpui::AnyElement {
         return empty_state(
             theme,
             icons::search(theme.text_faint, 44.0),
-            "No matches",
-            "Try a different search term.",
+            snapshot.strings.empty_no_matches_title,
+            snapshot.strings.empty_no_matches_sub,
         )
         .into_any_element();
     }
@@ -850,36 +1018,36 @@ fn empty_state_for(snapshot: &ListSnapshot) -> gpui::AnyElement {
         Scope::View(View::Inbox) => empty_state(
             theme,
             icons::inbox(theme.text_faint, 44.0),
-            "Inbox zero",
-            "Add your first task above.",
+            snapshot.strings.empty_inbox_title,
+            snapshot.strings.empty_inbox_sub,
         )
         .into_any_element(),
         Scope::View(View::Today) => empty_state(
             theme,
             icons::sun(theme.text_faint, 44.0),
-            "Nothing due today",
-            "Add a task and it lands right here.",
+            snapshot.strings.empty_today_title,
+            snapshot.strings.empty_today_sub,
         )
         .into_any_element(),
         Scope::View(View::Upcoming) => empty_state(
             theme,
             icons::calendar(theme.text_faint, 44.0),
-            "Nothing upcoming",
-            "Schedule something for later.",
+            snapshot.strings.empty_upcoming_title,
+            snapshot.strings.empty_upcoming_sub,
         )
         .into_any_element(),
         Scope::View(View::Done) => empty_state(
             theme,
             icons::check_circle(theme.text_faint, 44.0),
-            "Nothing completed yet",
-            "Tick a task off to see it here.",
+            snapshot.strings.empty_done_title,
+            snapshot.strings.empty_done_sub,
         )
         .into_any_element(),
         Scope::Project(_) => empty_state(
             theme,
             icons::folder(theme.text_faint, 44.0),
-            "This project is empty",
-            "Add a task to get started.",
+            snapshot.strings.empty_project_title,
+            snapshot.strings.empty_project_sub,
         )
         .into_any_element(),
     }
@@ -889,6 +1057,7 @@ fn empty_state_for(snapshot: &ListSnapshot) -> gpui::AnyElement {
 
 fn status_bar(nimbus: &Nimbus, cx: &mut Context<Nimbus>) -> impl IntoElement {
     let theme = nimbus.theme;
+    let strings = nimbus.strings();
     let (done, total) = nimbus.store.counts();
     let open = total - done;
 
@@ -914,13 +1083,13 @@ fn status_bar(nimbus: &Nimbus, cx: &mut Context<Nimbus>) -> impl IntoElement {
                         .text_xs()
                         .text_color(theme.text_faint)
                         .child(div().size(px(6.0)).rounded_full().bg(theme.success))
-                        .child("Saved"),
+                        .child(strings.saved),
                 )
                 .child(
                     div()
                         .text_xs()
                         .text_color(theme.text_faint)
-                        .child(format!("{open} open · {done} done")),
+                        .child(strings.open_done_line(open, done)),
                 )
                 .when(nimbus.undo.is_some(), |el| {
                     el.child(
@@ -939,8 +1108,8 @@ fn status_bar(nimbus: &Nimbus, cx: &mut Context<Nimbus>) -> impl IntoElement {
                             .on_click(cx.listener(|this, _: &ClickEvent, window: &mut Window, cx: &mut Context<Nimbus>| {
                                 this.undo_last(window, cx);
                             }))
-                            .child(icons::undo(theme.accent_text, 11.0))
-                            .child("Undo"),
+                            .child(icons::undo(theme.accent_text, 12.0))
+                            .child(strings.undo_label),
                     )
                 }),
         )
@@ -963,7 +1132,8 @@ fn status_bar(nimbus: &Nimbus, cx: &mut Context<Nimbus>) -> impl IntoElement {
                         .on_click(cx.listener(|this, _: &ClickEvent, _: &mut Window, cx: &mut Context<Nimbus>| {
                             this.open_settings(cx);
                         }))
-                        .child(icons::sliders(theme.text_muted, 13.0)),
+                        .tooltip(label_tooltip(strings.settings_tooltip, theme))
+                        .child(icons::sliders(theme.text_muted, 14.0)),
                 )
                 .child(
                     div()
@@ -983,8 +1153,14 @@ fn status_bar(nimbus: &Nimbus, cx: &mut Context<Nimbus>) -> impl IntoElement {
                             this.store.set_date_format(next);
                             this.persist(cx);
                         }))
-                        .child(icons::calendar(theme.text_faint, 12.0))
-                        .child(nimbus.store.date_format().label()),
+                        .tooltip(label_tooltip(
+                            strings.calendar_tooltip(
+                                strings.date_format_label(nimbus.store.date_format()),
+                            ),
+                            theme,
+                        ))
+                        .child(icons::calendar(theme.text_faint, 13.0))
+                        .child(strings.date_format_label(nimbus.store.date_format())),
                 )
                 .child(
                     div()
@@ -1003,8 +1179,12 @@ fn status_bar(nimbus: &Nimbus, cx: &mut Context<Nimbus>) -> impl IntoElement {
                             this.sort = this.sort.next();
                             cx.notify();
                         }))
-                        .child(icons::sort(theme.text_faint, 12.0))
-                        .child(nimbus.sort.label()),
+                        .tooltip(label_tooltip(
+                            strings.sort_tooltip(strings.sort_label(nimbus.sort)),
+                            theme,
+                        ))
+                        .child(icons::sort(theme.text_faint, 13.0))
+                        .child(strings.sort_label(nimbus.sort)),
                 )
                 .child(
                     div()

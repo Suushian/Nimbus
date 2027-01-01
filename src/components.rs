@@ -12,7 +12,7 @@ use gpui::{
 
 use crate::{
     icons,
-    model::{DateFormat, DueDate, Priority, Recurrence, Urgency},
+    model::{DateFormat, DueDate, Language, Priority, Recurrence, Urgency},
     theme::{self, Theme},
 };
 
@@ -175,7 +175,13 @@ pub fn checkbox(id: u64, done: bool, theme: Theme) -> impl IntoElement {
             SpringAnimation::new(theme::SPRING_SNAPPY).with_epsilon(theme::SPRING_EPSILON).to(AnimationPhase(if done { 1.0 } else { 0.0 })),
             move |el, phase| {
                 let value = phase.0.clamp(0.0, 1.0);
+                // Centring is load-bearing: without it the tick is laid
+                // out at the circle's top-left and its left arm spills
+                // outside the disc, reading as clipped against the row.
                 el.size_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
                     .rounded_full()
                     .border_1()
                     .border_color(
@@ -233,6 +239,7 @@ pub fn due_badge(
     format: DateFormat,
     recurrence: Option<Recurrence>,
     theme: Theme,
+    lang: Language,
 ) -> impl IntoElement {
     let color = match due.urgency() {
         Urgency::Overdue => theme.danger,
@@ -248,7 +255,7 @@ pub fn due_badge(
         .text_xs()
         .text_color(color)
         .child(icons::clock(color, 12.0))
-        .child(due.label_fmt(format))
+        .child(due.label_fmt_lang(format, lang))
         .when(recurrence.is_some(), |el| {
             el.child(icons::repeat(color, 11.0))
         })

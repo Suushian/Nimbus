@@ -143,6 +143,17 @@ insertions pop.
 
 ---
 
+Word-wise motion and deletion (Ctrl/Alt+arrows, Ctrl+Backspace/Delete),
+double-click word selection, and a bounded undo/redo history complete the
+editor: snapshots are taken before each edit in `replace_text_in_range`,
+with a contiguous typing burst grouped into a single step. Ctrl+Z inside a
+field is therefore text undo (bound in the field's `TextField` key
+context); elsewhere it remains the app-level task-delete undo
+(`Nimbus::on_undo` guards on any field being focused). The task list has a
+keyboard cursor (`ListView::cursor`) that hover/click also move, with
+↑/↓ navigation, Enter-to-rename and Delete handled in the root view and
+scroll-into-view via the list's `ScrollHandle`.
+
 ## Motion model
 
 Two mechanisms, chosen by whether the animation is interruptible.
@@ -417,6 +428,40 @@ result with the element's own `text_color`. So:
   the glyph is simply never drawn.
 
 `icons::icon` applies the caller's colour for exactly this reason.
+
+Stroke weight is optically sized (`icons::stroke_for`): the rendered
+weight grows with the glyph (floored at 1.25px, capped at 2.75px) instead
+of holding every size at one constant 2.1px. A constant weight reads well
+at 44px empty-state sizes but closes up the counters of an 11px glyph —
+the sliders knob's hole, an arrowhead's notch — into blobs (the status-bar
+settings icon was the worst offender). The glyphs that stayed busy at
+small sizes were also redrawn: bigger sliders knobs with wider track
+breaks, a corner-up-left undo arrow instead of the full circular ↩, a
+crosshair with a smaller ring and longer ticks, and calendar tabs given
+more air above the body.
+
+Interface text lives in one table (`src/strings.rs`): a `Strings` per
+`Language` (English, Persian) with every chrome string, the enum labels
+and the Gregorian/Jalali weekday and month name tables. `Nimbus::strings()`
+resolves the current table from the persisted preference; the child views
+carry it in their snapshots, and persistent text fields get their
+placeholder re-pointed in `apply_language`. Calendar *conversion* stays
+in `jalali.rs`; only the names are language tables. Persian rendering
+leans on DirectWrite (shaping + bidi) on Windows. Model enum `label()`
+methods remain the canonical English wording — the table delegates to
+them rather than duplicating.
+
+The first-run onboarding flow (`src/onboarding.rs`) replaces the main
+pane while the persisted `onboarded` flag is false. It is a thin driver
+over the settings setters — language, theme, accent and calendar all
+apply live through the same paths and persistence as the settings panel,
+so the window re-themes under the card as the user picks — with Enter
+advancing and Esc stepping back via the root action handlers (the root
+pane tracks an onboarding focus handle so keys land while no text field
+is mounted). Legacy store files default `onboarded` to `true` through a
+field-level serde default, so upgrades never re-onboard anyone; fresh
+installs seed `false` from `Settings::default`. Settings → "Welcome
+setup" re-arms the flag to replay the flow.
 
 One consequence: a hover style on a wrapper can never re-tint a glyph
 inside it. The window-control buttons therefore track hover in
