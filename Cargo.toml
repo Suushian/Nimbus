@@ -10,6 +10,12 @@ rust-version = "1.85"
 name = "nimbus"
 path = "src/main.rs"
 
+# The GPUI installer (src/bin/nimbus-setup.rs): same theme/icons/text field
+# as the app, a user-chosen install folder, and an embedded gzip payload.
+[[bin]]
+name = "nimbus-setup"
+path = "src/bin/nimbus-setup.rs"
+
 [dependencies]
 # GPUI is Zed's GPU-accelerated UI framework. It is not (yet) reliably available
 # on crates.io for the version this app targets, so we pin the official
@@ -19,6 +25,11 @@ gpui_platform = { git = "https://github.com/zed-industries/gpui", tag = "v0.3.0"
 
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+
+# The installer extracts a gzip-compressed copy of nimbus.exe appended to
+# its own binary (see src/bin/nimbus-setup.rs). Already in the lockfile as a
+# transitive dependency, so this adds no new packages.
+flate2 = "1"
 
 [build-dependencies]
 # Embeds assets/nimbus.ico into the Windows executable (build.rs).

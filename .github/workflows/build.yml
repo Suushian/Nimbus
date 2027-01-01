@@ -64,7 +64,7 @@ jobs:
             echo "::warning title=Binary size budget exceeded::nimbus.exe is $exe_size bytes (budget 11000000, see docs/PERFORMANCE.md)"
           fi
 
-      - name: Build installer
+      - name: Assemble installer
         shell: pwsh
         run: |
           $version = $null
@@ -72,20 +72,31 @@ jobs:
             if ($line -match '^version\s*=\s*"([^"]+)"') { $version = $Matches[1]; break }
           }
           if (-not $version) { throw "Could not determine the package version from Cargo.toml." }
-          $candidates = @(
-            "C:\Program Files (x86)\Inno Setup 6\ISCC.exe",
-            "C:\Program Files\Inno Setup 6\ISCC.exe"
-          )
-          $iscc = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
-          if (-not $iscc) {
-            choco install innosetup --no-progress -y
-            $iscc = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
-          }
-          if (-not $iscc) { throw "ISCC.exe was not found after attempting to install Inno Setup." }
-          & $iscc "/DMyAppVersion=$version" "installer\nimbus.iss"
-          if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed with exit code $LASTEXITCODE." }
+          $setup = 'target/release/nimbus-setup.exe'
+          $payload = 'target/release/nimbus.exe'
+          if (-not (Test-Path $setup)) { throw "Setup binary missing: $setup" }
+          if (-not (Test-Path $payload)) { throw "App binary missing: $payload" }
+          New-Item -ItemType Directory -Force 'dist-installer' | Out-Null
           $installer = "dist-installer\Nimbus-Setup-$version.exe"
-          if (-not (Test-Path $installer)) { throw "Installer output was not created: $installer" }
+          Copy-Item $setup $installer -Force
+          # Append the portable exe, gzip-compressed, plus an 8-byte
+          # little-endian length and the NIMBSET1 magic. The setup binary
+          # extracts it from its own file at install time (see
+          # src/bin/nimbus-setup.rs), so no Inno Setup is involved.
+          $memory = New-Object System.IO.MemoryStream
+          $inputStream = [System.IO.File]::OpenRead($payload)
+          $gzip = New-Object System.IO.Compression.GZipStream($memory, [System.IO.Compression.CompressionLevel]::Optimal, $true)
+          $inputStream.CopyTo($gzip)
+          $gzip.Dispose()
+          $inputStream.Dispose()
+          $compressed = $memory.ToArray()
+          $memory.Dispose()
+          $output = [System.IO.File]::Open($installer, [System.IO.FileMode]::Append)
+          $output.Write($compressed, 0, $compressed.Length)
+          $output.Write([BitConverter]::GetBytes([UInt64]$compressed.Length), 0, 8)
+          $magic = [System.Text.Encoding]::ASCII.GetBytes('NIMBSET1')
+          $output.Write($magic, 0, 8)
+          $output.Dispose()
           $installerSize = (Get-Item $installer).Length
           Add-Content $env:GITHUB_STEP_SUMMARY "installer=$installer ($installerSize bytes)"
 

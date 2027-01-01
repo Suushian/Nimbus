@@ -453,18 +453,29 @@ resize. Formatting it per frame would be wasted work — during a spring the
 tree is rebuilt at display rate — because GPUI's sprite cache is keyed on
 the document hash plus painted size, both unchanged between resizes.
 
-### Distribution: portable exe and installer
+### Distribution: portable exe and the Nimbus installer
 
-Releases attach both the portable `nimbus.exe` and an Inno Setup installer
-(`installer/nimbus.iss`). The installer is per-user
-(`%LOCALAPPDATA%\Programs\Nimbus`, no elevation), uses Inno's modern
-wizard with the directory and program-group pages skipped, creates a Start
-Menu shortcut (desktop shortcut optional and unchecked), and offers to
-launch the app when finished. CI passes the Cargo.toml version with
-`/DMyAppVersion=...` and uploads the resulting
-`Nimbus-Setup-<version>.exe` alongside the portable binary.
+Releases attach both the portable `nimbus.exe` and `Nimbus-Setup-<version>.exe`.
+The installer is not a third-party wizard: it is a second binary in this
+package (`src/bin/nimbus-setup.rs`) built with GPUI and reusing the app's
+own `theme`, `icons` and `text_field` modules via `#[path]`, so setup looks
+exactly like the product. Its first page is the install folder — an
+editable path (default `%LOCALAPPDATA%\Programs\Nimbus`) plus a Browse
+button backed by GPUI's native folder prompt — followed by an animated
+install page and a finish page with a launch toggle. Installing is
+per-user (no elevation): the payload is extracted to the chosen folder,
+Start Menu (and optionally desktop) shortcuts are created through a
+temporary PowerShell `WScript.Shell` script, and the uninstall entry is
+written to `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Nimbus`
+with `reg.exe` — the same shell-out the autostart toggle already uses.
 
-User data is deliberately outside the install directory
-(`%APPDATA%\Nimbus\tasks.json`), so uninstalling removes the program and
-shortcuts but keeps tasks and settings; reinstalling over an existing copy
-is an in-place overwrite via `ignoreversion`.
+The payload travels inside the setup binary itself: CI gzip-compresses
+`nimbus.exe` and appends it to `nimbus-setup.exe` followed by an 8-byte
+little-endian length and a `NIMBSET1` magic trailer, which the setup reads
+back out of its own file (no embedding bookkeeping at compile time). A
+copy of the setup lands in the install folder as `uninstall.exe`; run
+with `--uninstall` it removes the program files, shortcuts and registry
+entry, then schedules its own deletion through a detached shell. User
+data is deliberately outside the install directory
+(`%APPDATA%\Nimbus\tasks.json`), so uninstalling keeps tasks and
+settings, and reinstalling anywhere finds them again.

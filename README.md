@@ -20,9 +20,11 @@ spring-driven motion throughout. No clutter — just your day.
 
 For most people, download **Nimbus-Setup-<version>.exe** from the
 [Releases page](https://github.com/Suushian/Test-App/releases/latest) and run
-it. The installer is per-user (no administrator rights needed), creates a
-Start Menu shortcut, optionally adds a desktop shortcut, and can be removed
-cleanly from Windows Settings. Prefer no installation? The portable
+it. The installer is Nimbus's own `nimbus-setup` binary — the same GPUI
+design as the app, no generic wizard — and it is per-user (no administrator
+rights needed). You choose the install folder, it creates a Start Menu
+shortcut (desktop shortcut optional), and it can be removed cleanly from
+Windows Settings. Prefer no installation? The portable
 `nimbus.exe` is attached to the same release. Build it yourself (see
 [Building](#building)).
 
@@ -336,15 +338,11 @@ cargo build --release
 # target/release/nimbus.exe
 ```
 
-With Inno Setup installed, the same build can be packaged as a per-user
-installer:
-
-```powershell
-ISCC.exe installer\nimbus.iss
-# dist-installer/Nimbus-Setup-<version>.exe
-```
-
-CI passes the Cargo.toml version to the script automatically.
+The same build also produces `nimbus-setup.exe`, the app's own installer.
+CI appends the portable exe to it (gzip-compressed, with a trailer the
+setup binary reads back) to form `Nimbus-Setup-<version>.exe`; the setup
+binary shows the install wizard, extracts the app into the folder you
+pick, and registers itself as the uninstaller.
 
 ---
 
@@ -354,7 +352,7 @@ CI passes the Cargo.toml version to the script automatically.
 
 1. `cargo check --locked --all-targets` and `cargo test --locked`
 2. `cargo build --release --locked`
-3. compiles `installer/nimbus.iss` with Inno Setup
+3. assembles `Nimbus-Setup-<version>.exe` (setup binary + app payload)
 4. uploads `nimbus.exe` and the installer as the `nimbus-windows-x64` artifact
 
 The cargo registry and target directory are cached between runs. If

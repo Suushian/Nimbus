@@ -2773,6 +2773,7 @@ name = "nimbus"
 version = "0.6.1"
 dependencies = [
  "embed-resource",
+ "flate2",
  "gpui",
  "gpui_platform",
  "serde",
